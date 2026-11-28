@@ -6,3 +6,4 @@ bgutil-ytdlp-pot-provider>=2.0.2
 requests
 nodejs-wheel==24.19.0
 faster-whisper>=1.1,<2
+edge-tts>=7,<8
