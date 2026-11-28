@@ -334,7 +334,7 @@ HERO = """
 
 <div class="features">
   <div class="feature"><div class="ic">🎧</div><b>Energy detection</b><span>Finds the loudest, most exciting moments</span></div>
-  <div class="feature"><div class="ic">📱</div><b>1080×1920</b><span>True vertical for Shorts, Reels &amp; TikTok</span></div>
+  <div class="feature"><div class="ic">📱</div><b>Up to 4K</b><span>True vertical for Shorts, Reels &amp; TikTok</span></div>
   <div class="feature"><div class="ic">🌫️</div><b>Blurred backdrop</b><span>No ugly black bars, ever</span></div>
   <div class="feature"><div class="ic">📦</div><b>One-click ZIP</b><span>Download every clip in one go</span></div>
 </div>
@@ -546,7 +546,7 @@ def download_flashdata(url, folder, progress):
     return download_direct(file.get("download_url", ""), folder)
 
 
-def download_youtube(url, folder):
+def download_youtube(url, folder, quality=1080):
     parsed = urlparse(url)
 
     allowed_hosts = {
@@ -565,7 +565,7 @@ def download_youtube(url, folder):
         # addresses that can fail with HTTP 403 during the media download.
         "source_address": "0.0.0.0",
         "extractor_args": extractor_args,
-        "format": "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/best[height<=720]",
+        "format": f"bv*[height<={quality}]+ba/b[height<={quality}]",
         "merge_output_format": "mp4",
         "outtmpl": str(folder / "source.%(ext)s"),
         "noplaylist": True,
@@ -774,7 +774,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return True
 
 
-def generate_clips(src, folder, count, length, progress, captions=None):
+def generate_clips(src, folder, count, length, progress, captions=None, quality=1080):
+    width, height = {480: (480, 854), 720: (720, 1280), 1080: (1080, 1920), 1440: (1440, 2560), 2160: (2160, 3840)}[quality]
+    vertical_filter = VERTICAL_FILTER.replace("1080:1920", f"{width}:{height}").replace("force_original_aspect_ratio", "flags=lanczos:force_original_aspect_ratio")
     duration = get_video_duration(src)
 
     if not 0 < duration <= MAX_DURATION:
@@ -795,12 +797,12 @@ def generate_clips(src, folder, count, length, progress, captions=None):
             text=f"Rendering clip {index + 1}/{len(starts)}...",
         )
 
-        video_filter = VERTICAL_FILTER
+        video_filter = vertical_filter
         if captions:
             try:
                 progress.progress(30 + int(70 * index / len(starts)), text=f"Transcribing clip {index + 1}...")
                 if make_captions(src, folder, start, length, captions):
-                    video_filter = VERTICAL_FILTER[:-3] + "[base];[base]ass=captions.ass[v]"
+                    video_filter = vertical_filter[:-3] + "[base];[base]ass=captions.ass[v]"
                 else:
                     st.warning(f"Clip {index + 1}: no speech detected; exporting without captions.")
             except Exception as exc:
@@ -817,10 +819,10 @@ def generate_clips(src, folder, count, length, progress, captions=None):
             "-map", "0:a:0?",
             "-c:v", "libx264",
             "-preset", "veryfast",
-            "-crf", "20",
+            "-crf", "17",
             "-threads", "2",
             "-c:a", "aac",
-            "-b:a", "128k",
+            "-b:a", "192k",
             "-movflags", "+faststart",
             str(output),
         ], cwd=str(folder))
@@ -833,6 +835,7 @@ def generate_clips(src, folder, count, length, progress, captions=None):
             "data": output.read_bytes(),
             "start": start,
             "hype": hype[index],
+            "resolution": f"{width}×{height}",
         })
 
     progress.progress(100, text="All clips are ready!")
@@ -876,6 +879,12 @@ with st.container(border=True):
     count = col1.slider("Number of clips", 1, 5, 5)
     length = col2.slider("Clip duration (seconds)", 30, 60, 40, step=5)
 
+    quality = st.selectbox("Video quality", [480, 720, 1080, 1440, 2160], index=2,
+                           format_func=lambda q: {480: "480p SD", 720: "720p HD", 1080: "1080p Full HD", 1440: "1440p 2K", 2160: "2160p 4K Ultra HD"}[q])
+    if quality > 1080:
+        st.warning("High-resolution export requires more RAM and processing time. Local execution is recommended.")
+    if mode == "YouTube link" and get_secret("FLASHDATA_API_KEY"):
+        st.caption("FlashData currently downloads at up to 360p. Higher export resolutions upscale that source, not restore detail.")
     captions = None
     if st.checkbox("AI subtitles (experimental, slower on free hosting)"):
         language = st.selectbox("Speech language", ["Auto detect", "English", "Hindi"])
@@ -931,9 +940,9 @@ if generate:
                 if get_secret("FLASHDATA_API_KEY"):
                     src = download_flashdata(url.strip(), folder, progress)
                 else:
-                    src = download_youtube(url.strip(), folder)
+                    src = download_youtube(url.strip(), folder, quality)
 
-            clips = generate_clips(src, folder, count, length, progress, captions)
+            clips = generate_clips(src, folder, count, length, progress, captions, quality)
 
         # Build the ZIP once, not on every rerun.
         buffer = io.BytesIO()
@@ -992,7 +1001,7 @@ if st.session_state.get("clips"):
                     unsafe_allow_html=True,
                 )
 
-                st.caption("1080×1920 · MP4 · ready for Shorts, Reels & TikTok")
+                st.caption(f"{clip.get('resolution', '1080×1920')} · MP4 · ready for Shorts, Reels & TikTok")
 
                 st.download_button(
                     "⬇ Download MP4",
