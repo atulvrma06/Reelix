@@ -846,6 +846,12 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
 # MAIN USER INTERFACE
 # ==========================================
 
+studio = st.radio("Studio", ["Shorts Studio", "AI Horror Story Maker"], horizontal=True)
+if studio == "AI Horror Story Maker":
+    from story_maker import story_ui
+    story_ui(run_command, make_captions)
+    st.stop()
+
 with st.container(border=True):
 
     st.subheader("✦ Create your shorts")
