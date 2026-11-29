@@ -1,5 +1,7 @@
 """Lightweight story editor: user-supplied scenes, narration and FFmpeg motion."""
 import asyncio
+import base64
+import wave
 import hashlib
 import re
 import requests
@@ -15,13 +17,17 @@ def story_ui(run_command, make_captions):
     images = st.file_uploader("Scene images (in order)", type=["jpg","jpeg","png"], accept_multiple_files=True, key="story_images")
     narration = st.text_area("Hindi or English narration", "रात के बारह बजे एक सुनसान स्टेशन पर एक रहस्यमयी ट्रेन आई। लेकिन उसके अंदर कोई भी यात्री नहीं था।", max_chars=2000)
     voice = st.selectbox("Narrator", ["Hindi male", "Hindi female", "English male"])
-    engine = st.selectbox("Voice engine", ["Free Edge TTS", "ElevenLabs (own API key)", "Upload voiceover"])
+    engine = st.selectbox("Voice engine", ["Free Edge TTS", "Gemini TTS (own API key)", "ElevenLabs (own API key)", "Upload voiceover"])
     style = st.selectbox("Voice style", ["Natural Storyteller", "Deep Horror", "Suspense"])
     speed = st.slider("Voice speed (%)", -25, 25, 0)
     pitch = st.slider("Edge voice pitch (Hz)", -30, 30, -8 if style == "Deep Horror" else 0)
     key = voice_id = ""
     custom = None
-    if engine == "ElevenLabs (own API key)":
+    if engine == "Gemini TTS (own API key)":
+        st.caption("Gemini audio generation uses your API quota. Free access depends on your account and model. Speed and pitch sliders apply to Edge; Gemini uses style instructions.")
+        key = st.text_input("Gemini API key", type="password")
+        voice_id = st.selectbox("Gemini voice", ["Charon", "Kore", "Orus", "Puck", "Aoede", "Fenrir"])
+    elif engine == "ElevenLabs (own API key)":
         st.caption("Uses your own ElevenLabs credits. Preview also consumes credits; generated preview is reused when settings match.")
         key = st.text_input("ElevenLabs API key", type="password")
         voice_id = st.text_input("ElevenLabs voice ID (choose a Hindi-capable voice)")
@@ -33,6 +39,33 @@ def story_ui(run_command, make_captions):
             if not custom or custom.size > 20*1024*1024:
                 raise ValueError("Upload a voiceover under 20 MB.")
             audio.write_bytes(custom.getbuffer())
+        elif engine == "Gemini TTS (own API key)":
+            if not key or not narration.strip():
+                raise ValueError("Enter Gemini API key and narration.")
+            direction = {"Natural Storyteller":"Conversational, warm, realistic storytelling with natural rhythm.", "Deep Horror":"Low, intimate, ominous voice, restrained fear and dramatic pauses.", "Suspense":"Build tension gradually with natural pauses and expressive dialogue."}[style]
+            prompt = "Read only the narration below, without adding or reading instructions. Speak naturally in the language of the text. " + direction + "\nNarration:\n" + narration
+            payload = {"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"responseModalities":["AUDIO"],"speechConfig":{"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":voice_id}}}}}
+            try:
+                response = requests.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",headers={"x-goog-api-key":key},json=payload,timeout=(10,120))
+            except requests.RequestException:
+                raise ValueError("Gemini connection failed. Try again later.") from None
+            if response.status_code != 200:
+                raise ValueError(f"Gemini HTTP {response.status_code}. Check model availability, API key and quota in Google AI Studio.")
+            parts = response.json().get("candidates",[{}])[0].get("content",{}).get("parts",[])
+            data = next((p["inlineData"] for p in parts if "inlineData" in p),None)
+            if not data or len(data.get("data","")) > 28000000:
+                raise ValueError("Gemini returned no usable audio or audio exceeds limit.")
+            pcm = base64.b64decode(data["data"],validate=True)
+            mime = data.get("mimeType","").lower()
+            if "pcm" not in mime and "l16" not in mime:
+                raise ValueError("Unexpected Gemini audio format.")
+            rate_match = re.search(r"rate=(\d+)",mime)
+            rate = int(rate_match.group(1)) if rate_match else 24000
+            with wave.open(str(audio),"wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(rate)
+                wav.writeframes(pcm)
         elif engine == "ElevenLabs (own API key)":
             if not key or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", voice_id):
                 raise ValueError("Enter your API key and valid voice ID.")
