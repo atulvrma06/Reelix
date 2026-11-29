@@ -10,7 +10,12 @@ from pathlib import Path
 import streamlit as st
 
 def story_ui(run_command, make_captions):
-    st.subheader("AI Horror Story Maker")
+    st.subheader("AI Story & Cartoon Studio")
+    motion = st.selectbox("Animation style", ["Classic zoom", "Cartoon bounce", "Cinematic pan"])
+    target = st.selectbox("Target duration", ["Original narration", 10, 20, 30, 60], index=0)
+    dialogue_mode = st.checkbox("Multiple character voices (Edge TTS)")
+    if dialogue_mode:
+        st.caption("One dialogue per line: Speaker: dialogue. Voices assigned in speaker order.")
     st.caption("Upload your own or licensed scene images in story order. Each image becomes a moving scene. No Gemini video API needed.")
     title = st.text_input("Story title", "The Last Train")
     part = st.number_input("Part number", 1, 100, 1)
@@ -18,6 +23,8 @@ def story_ui(run_command, make_captions):
     narration = st.text_area("Hindi or English narration", "रात के बारह बजे एक सुनसान स्टेशन पर एक रहस्यमयी ट्रेन आई। लेकिन उसके अंदर कोई भी यात्री नहीं था।", max_chars=2000)
     voice = st.selectbox("Narrator", ["Hindi male", "Hindi female", "English male"])
     engine = st.selectbox("Voice engine", ["Free Edge TTS", "Gemini TTS (own API key)", "ElevenLabs (own API key)", "Upload voiceover"])
+    if dialogue_mode:
+        engine = "Free Edge TTS"
     style = st.selectbox("Voice style", ["Natural Storyteller", "Deep Horror", "Suspense"])
     speed = st.slider("Voice speed (%)", -25, 25, 0)
     pitch = st.slider("Edge voice pitch (Hz)", -30, 30, -8 if style == "Deep Horror" else 0)
@@ -33,9 +40,24 @@ def story_ui(run_command, make_captions):
         voice_id = st.text_input("ElevenLabs voice ID (choose a Hindi-capable voice)")
     elif engine == "Upload voiceover":
         custom = st.file_uploader("Narration audio", type=["mp3","wav","m4a"], key="story_custom_voice")
-    signature = hashlib.sha256(repr((engine,style,speed,pitch,voice,narration,voice_id,hashlib.sha256(key.encode()).hexdigest(),hashlib.sha256(custom.getbuffer()).hexdigest() if custom else None)).encode()).hexdigest()
+    signature = hashlib.sha256(repr((dialogue_mode,engine,style,speed,pitch,voice,narration,voice_id,hashlib.sha256(key.encode()).hexdigest(),hashlib.sha256(custom.getbuffer()).hexdigest() if custom else None)).encode()).hexdigest()
     def synthesize(audio):
-        if engine == "Upload voiceover":
+        if dialogue_mode:
+            import edge_tts
+            lines = [line.split(":", 1) for line in narration.splitlines() if line.strip()]
+            if not 1 <= len(lines) <= 12 or any(len(line)!=2 or not line[0].strip() or not line[1].strip() for line in lines):
+                raise ValueError("Use 1–12 lines in Speaker: dialogue format.")
+            speakers = {}
+            presets = [("hi-IN-MadhurNeural", "+18Hz"), ("hi-IN-MadhurNeural", "-25Hz"), ("hi-IN-SwaraNeural", "-8Hz")]
+            with tempfile.TemporaryDirectory() as td:
+                folder = Path(td)
+                for i,(speaker,words) in enumerate(lines):
+                    v, pch = speakers.setdefault(speaker.strip(), presets[len(speakers)%len(presets)])
+                    asyncio.run(edge_tts.Communicate(words.strip(),v,rate=f"{speed:+d}%",pitch=pch).save(str(folder/f"line{i}.mp3")))
+                listing = folder/"voices.txt"
+                listing.write_text("".join(f"file 'line{i}.mp3'\n" for i in range(len(lines))),encoding="utf-8")
+                run_command(["ffmpeg","-v","error","-y","-f","concat","-safe","0","-i",str(listing),"-c:a","libmp3lame","-f","mp3",str(audio)])
+        elif engine == "Upload voiceover":
             if not custom or custom.size > 20*1024*1024:
                 raise ValueError("Upload a voiceover under 20 MB.")
             audio.write_bytes(custom.getbuffer())
@@ -123,12 +145,25 @@ def story_ui(run_command, make_captions):
                     duration=float(run_command(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(audio)]).decode().strip())
                     if not 0 < duration <= 90:
                         raise ValueError(f"Narration is {duration:.1f} seconds. Keep it under 90 seconds or increase voice speed.")
+                    if target != "Original narration":
+                        ratio = duration / target
+                        if ratio > 2:
+                            raise ValueError("Dialogue is too long for selected duration. Shorten the script.")
+                        fitted = p/"fitted.wav"
+                        tempo = max(0.5, ratio)
+                        run_command(["ffmpeg","-v","error","-y","-i",str(audio),"-af",f"atempo={tempo},apad","-t",str(target),str(fitted)])
+                        audio = fitted
+                        duration = float(target)
                     import math
                     frames=math.ceil(duration*30/len(images))
                     for n,img in enumerate(images):
                         source=p/f"image{n}{Path(img.name).suffix.lower()}"
                         source.write_bytes(img.getbuffer())
                         vf=f"scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},zoompan=z='min(1.12,1+on*0.0005)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=30,format=yuv420p"
+                        if motion == "Cartoon bounce":
+                            vf=f"scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},zoompan=z='1.08+0.035*sin(on*0.18)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2+ih*0.008*sin(on*0.18)':d={frames}:s={w}x{h}:fps=30,format=yuv420p"
+                        elif motion == "Cinematic pan":
+                            vf=f"scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},zoompan=z=1.15:x='(iw-iw/zoom)*(0.5+0.4*sin(on*0.025))':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=30,format=yuv420p"
                         run_command(["ffmpeg","-v","error","-y","-i",str(source),"-vf",vf,"-frames:v",str(frames),"-an","-c:v","libx264","-preset","veryfast","-crf","19","-threads","2",str(p/f"scene{n}.mp4")])
                     (p/"list.txt").write_text("".join(f"file 'scene{n}.mp4'\n" for n in range(len(images))),encoding="utf-8")
                     args=["ffmpeg","-v","error","-y","-f","concat","-safe","0","-i",str(p/"list.txt"),"-i",str(audio)]
