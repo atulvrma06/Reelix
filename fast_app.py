@@ -846,7 +846,11 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
 # MAIN USER INTERFACE
 # ==========================================
 
-studio = st.radio("Studio", ["Shorts Studio", "AI Horror Story Maker"], horizontal=True)
+studio = st.radio("Studio", ["Shorts Studio", "AI Horror Story Maker", "3D Cartoon Studio"], horizontal=True)
+if studio == "3D Cartoon Studio":
+    from cartoon_studio import cartoon_ui
+    cartoon_ui()
+    st.stop()
 if studio == "AI Horror Story Maker":
     from story_maker import story_ui
     story_ui(run_command, make_captions)
