@@ -1,4 +1,5 @@
 import io
+import math
 import http.client
 import ipaddress
 import socket
@@ -328,12 +329,12 @@ HERO = """
 <div class="hero">
   <span class="pill"><span class="dot"></span>AI SHORTS STUDIO</span>
   <h1>Long videos.<br><span class="grad">Shorts that stand out.</span></h1>
-  <p>Drop in a video and Reelix finds the most energetic moments,
-     then turns them into polished vertical clips, ready to post.</p>
+  <p>Create highlights from the most energetic moments, or split a video into
+     numbered chronological parts, ready to post.</p>
 </div>
 
 <div class="features">
-  <div class="feature"><div class="ic">🎧</div><b>Energy detection</b><span>Finds the loudest, most exciting moments</span></div>
+  <div class="feature"><div class="ic">🎧</div><b>Energy detection</b><span>Finds exciting moments or splits into numbered parts</span></div>
   <div class="feature"><div class="ic">📱</div><b>Up to 4K</b><span>True vertical for Shorts, Reels &amp; TikTok</span></div>
   <div class="feature"><div class="ic">🌫️</div><b>Blurred backdrop</b><span>No ugly black bars, ever</span></div>
   <div class="feature"><div class="ic">📦</div><b>One-click ZIP</b><span>Download every clip in one go</span></div>
@@ -774,7 +775,45 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return True
 
 
-def generate_clips(src, folder, count, length, progress, captions=None, quality=1080):
+def plan_parts(duration, count, length, first_part=1):
+    """Return contiguous numbered parts (including a shorter final part) and the total."""
+    if not math.isfinite(duration) or not 0 < duration <= MAX_DURATION:
+        raise ValueError("Maximum supported video duration is 180 minutes.")
+    if not 1 <= count <= 5 or not 30 <= length <= 60 or first_part < 1:
+        raise ValueError("Choose 1–5 parts, a duration of 30–60 seconds, and a valid starting part.")
+    # Ignore a negligible container-duration rounding tail (< 0.05 seconds).
+    total = max(1, math.ceil(max(0.0, duration - 0.05) / length))
+    if first_part > total:
+        raise ValueError(f"This video has only {total} part(s) at {length} seconds each.")
+    plan = []
+    for number in range(first_part, min(total, first_part + count - 1) + 1):
+        start = (number - 1) * length
+        stop = duration if number == total else min(start + length, duration)
+        plan.append((number, start, stop - start))
+    return plan, total
+
+
+def write_part_label(folder, number, duration):
+    """Burn a separate safe-area top label into the video using the existing ASS renderer."""
+    cs = max(1, math.ceil(duration * 100))
+    end = f"{cs//360000}:{cs//6000%60:02d}:{cs//100%60:02d}.{cs%100:02d}"
+    label = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Part,Noto Sans,72,&H00FFFFFF,&H00FFFFFF,&H50201515,&H50201515,-1,0,0,0,100,100,1,0,3,18,0,8,72,72,108,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,{end},Part,,0,0,0,,Part {int(number)}
+"""
+    (folder / "part_label.ass").write_text(label, encoding="utf-8")
+
+
+def generate_clips(src, folder, count, length, progress, captions=None, quality=1080,
+                   part_mode=False, first_part=1, show_part_label=True):
     width, height = {480: (480, 854), 720: (720, 1280), 1080: (1080, 1920), 1440: (1440, 2560), 2160: (2160, 3840)}[quality]
     vertical_filter = VERTICAL_FILTER.replace("1080:1920", f"{width}:{height}").replace("force_original_aspect_ratio", "flags=lanczos:force_original_aspect_ratio")
     duration = get_video_duration(src)
@@ -782,26 +821,34 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
     if not 0 < duration <= MAX_DURATION:
         raise ValueError("Maximum supported video duration is 180 minutes.")
 
-    if duration < count * length:
-        raise ValueError("Video is too short for the selected number of clips.")
-
-    starts, hype = analyze_audio(src, duration, length, count, progress)
+    if part_mode:
+        ordered, total_parts = plan_parts(duration, count, length, first_part)
+        segments = [(start, actual_length, number, None) for number, start, actual_length in ordered]
+        progress.progress(25, text=f"Preparing parts {ordered[0][0]}–{ordered[-1][0]} of {total_parts}...")
+    else:
+        if duration < count * length:
+            raise ValueError("Video is too short for the selected number of clips.")
+        starts, hype = analyze_audio(src, duration, length, count, progress)
+        segments = [(start, length, None, score) for start, score in zip(starts, hype)]
+        total_parts = None
 
     results = []
 
-    for index, start in enumerate(starts):
-        output = folder / f"Reelix_Short_{index + 1:02d}.mp4"
+    for index, (start, actual_length, part_number, score) in enumerate(segments):
+        label = f"part {part_number}" if part_mode else f"clip {index + 1}"
+        filename = f"Reelix_Part_{part_number:03d}.mp4" if part_mode else f"Reelix_Short_{index + 1:02d}.mp4"
+        output = folder / filename
 
         progress.progress(
-            30 + int(70 * index / len(starts)),
-            text=f"Rendering clip {index + 1}/{len(starts)}...",
+            30 + int(70 * index / len(segments)),
+            text=f"Rendering {label} ({index + 1}/{len(segments)})...",
         )
 
         video_filter = vertical_filter
         if captions:
             try:
-                progress.progress(30 + int(70 * index / len(starts)), text=f"Transcribing clip {index + 1}...")
-                if make_captions(src, folder, start, length, captions):
+                progress.progress(30 + int(70 * index / len(segments)), text=f"Transcribing {label}...")
+                if make_captions(src, folder, start, actual_length, captions):
                     video_filter = vertical_filter[:-3] + "[base];[base]ass=captions.ass[v]"
                 else:
                     st.warning(f"Clip {index + 1}: no speech detected; exporting without captions.")
@@ -809,11 +856,15 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
                 import logging
                 logging.getLogger("reelix").exception("Caption transcription failed")
                 st.warning(f"Clip {index + 1}: transcription unavailable ({type(exc).__name__}); exporting without captions. See app logs for details.")
+        if part_mode and show_part_label:
+            write_part_label(folder, part_number, actual_length)
+            # Add the label after optional speech captions. Existing filters end with [v].
+            video_filter = video_filter[:-3] + "[before_part];[before_part]ass=part_label.ass[v]"
         run_command([
             "ffmpeg", "-v", "error", "-y",
             "-ss", str(start),
             "-i", str(src),
-            "-t", str(length),
+            "-t", f"{actual_length:.6f}",
             "-filter_complex", video_filter,
             "-map", "[v]",
             "-map", "0:a:0?",
@@ -834,7 +885,10 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
             "name": output.name,
             "data": output.read_bytes(),
             "start": start,
-            "hype": hype[index],
+            "duration": actual_length,
+            "hype": score,
+            "part_number": part_number,
+            "total_parts": total_parts,
             "resolution": f"{width}×{height}",
         })
 
@@ -890,10 +944,23 @@ with st.container(border=True):
             type=["mp4", "mov", "mkv", "webm"],
         )
 
+    create_mode = st.radio(
+        "Creation mode", ["Highlights", "Sequential parts"], horizontal=True,
+        help="Highlights picks high-energy moments. Sequential parts splits the original video in order."
+    )
+    part_mode = create_mode == "Sequential parts"
     col1, col2 = st.columns(2, gap="large")
-
-    count = col1.slider("Number of clips", 1, 5, 5)
-    length = col2.slider("Clip duration (seconds)", 30, 60, 40, step=5)
+    if part_mode:
+        count = col1.slider("Parts per batch", 1, 5, 3, key="parts_count")
+        length = col2.slider("Part duration (seconds)", 30, 60, 60, step=5, key="parts_length")
+        first_part = int(st.number_input("Starting part", min_value=1, max_value=360, value=1, step=1))
+        show_part_label = st.checkbox("Show part number on video", value=True)
+        st.caption(f"Parts {first_part}–{first_part + count - 1}, from {fmt_time((first_part-1)*length)}. Up to five per batch; the last part may be shorter.")
+    else:
+        count = col1.slider("Number of clips", 1, 5, 5)
+        length = col2.slider("Clip duration (seconds)", 30, 60, 40, step=5)
+        first_part = 1
+        show_part_label = False
 
     quality = st.selectbox("Video quality", [480, 720, 1080, 1440, 2160], index=2,
                            format_func=lambda q: {480: "480p SD", 720: "720p HD", 1080: "1080p Full HD", 1440: "1440p 2K", 2160: "2160p 4K Ultra HD"}[q])
@@ -916,7 +983,7 @@ with st.container(border=True):
     allowed = st.checkbox("I own this video or have permission to process it.")
 
     generate = st.button(
-        "✦ Generate shorts",
+        "✦ Generate parts" if part_mode else "✦ Generate shorts",
         use_container_width=True,
         disabled=not allowed,
     )
@@ -958,7 +1025,8 @@ if generate:
                 else:
                     src = download_youtube(url.strip(), folder, quality)
 
-            clips = generate_clips(src, folder, count, length, progress, captions, quality)
+            clips = generate_clips(src, folder, count, length, progress, captions, quality,
+                                   part_mode=part_mode, first_part=first_part, show_part_label=show_part_label)
 
         # Build the ZIP once, not on every rerun.
         buffer = io.BytesIO()
@@ -969,7 +1037,7 @@ if generate:
         st.session_state["clips"] = clips
         st.session_state["zip"] = buffer.getvalue()
 
-        st.success("Your clips are ready! 🎉")
+        st.success("Your numbered parts are ready! 🎉" if part_mode else "Your clips are ready! 🎉")
 
     except subprocess.TimeoutExpired:
         st.error("Processing timed out. Try a shorter video.")
@@ -990,9 +1058,18 @@ if generate:
 if st.session_state.get("clips"):
 
     st.markdown("<br>", unsafe_allow_html=True)
-    st.subheader("✦ Your shorts")
-
     clips = st.session_state["clips"]
+    is_parts = clips[0].get("part_number") is not None
+    st.subheader("✦ Your parts" if is_parts else "✦ Your shorts")
+    if is_parts:
+        first = clips[0]["part_number"]
+        last = clips[-1]["part_number"]
+        total = clips[0]["total_parts"]
+        st.caption(f"Parts {first}–{last} of {total}")
+        if last < total:
+            st.info(f"Continue with Starting part = {last + 1}. Keep the same source and part duration for continuous coverage.")
+        else:
+            st.success("Reached the end of the source video.")
 
     for index, clip in enumerate(clips):
 
@@ -1004,18 +1081,20 @@ if st.session_state.get("clips"):
                 st.video(clip["data"])
 
             with right:
-                st.markdown(f"### Short {index + 1:02d}")
-
-                st.markdown(
-                    f'<span class="badge">⏱ Starts at {fmt_time(clip["start"])}</span>'
-                    f'<span class="badge hot">🔥 Hype {clip["hype"]}%</span>',
-                    unsafe_allow_html=True,
-                )
-
-                st.markdown(
-                    f'<div class="meter"><div style="width:{clip["hype"]}%"></div></div>',
-                    unsafe_allow_html=True,
-                )
+                if is_parts:
+                    st.markdown(f"### Part {clip['part_number']:02d}")
+                    st.caption(f"{fmt_time(clip['start'])}–{fmt_time(clip['start'] + clip['duration'])} · {clip['duration']:.1f} sec")
+                else:
+                    st.markdown(f"### Short {index + 1:02d}")
+                    st.markdown(
+                        f'<span class="badge">⏱ Starts at {fmt_time(clip["start"])}</span>'
+                        f'<span class="badge hot">🔥 Hype {clip["hype"]}%</span>',
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(
+                        f'<div class="meter"><div style="width:{clip["hype"]}%"></div></div>',
+                        unsafe_allow_html=True,
+                    )
 
                 st.caption(f"{clip.get('resolution', '1080×1920')} · MP4 · ready for Shorts, Reels & TikTok")
 
@@ -1029,9 +1108,9 @@ if st.session_state.get("clips"):
                 )
 
     st.download_button(
-        "⬇ Download all clips (ZIP)",
+        "⬇ Download all parts (ZIP)" if is_parts else "⬇ Download all clips (ZIP)",
         data=st.session_state["zip"],
-        file_name="Reelix_shorts.zip",
+        file_name=f"Reelix_parts_{first:03d}-{last:03d}.zip" if is_parts else "Reelix_shorts.zip",
         mime="application/zip",
         use_container_width=True,
     )
