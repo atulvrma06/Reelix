@@ -309,7 +309,8 @@ $("form").addEventListener("submit",async event=>{
       const blob=await recordSegment(video,canvas,ctx,destination,settings,part,controller.signal,p=>setProgress("Exporting "+(part.part!==null?"part "+part.part:"clip")+" ("+(i+1)+"/"+plan.length+")",100*(i+p)/plan.length));
       addClip(blob,part,i);setProgress("Completed "+(i+1)+" of "+plan.length,100*(i+1)/plan.length);
     }
-    if(tracker&&tracker.found===0)appendWarning("No face was detected in these clips. Smart crop used the center of the video.");
+    if(tracker?.failed)appendWarning("Face detection stopped during export. Center cropping was used as a fallback.");
+    else if(tracker&&tracker.found===0)appendWarning("No face was detected in these clips. Smart crop used the center of the video.");
     setProgress("All clips ready to download",100);
   }catch(e){
     if(e?.name==="AbortError"){setProgress("Export stopped",$("progress").value);showError("Export stopped. Keep the tab visible while exporting; completed clips are still available.")}
