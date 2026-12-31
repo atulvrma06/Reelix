@@ -149,7 +149,7 @@ header[data-testid="stHeader"] { background: transparent; }
 
 /* Form geometry and typography */
 div[data-testid="stVerticalBlockBorderWrapper"],
-div[data-testid="stVerticalBlock"][data-border="true"] {
+div.st-key-shorts_form, div[class*="st-key-clip_card_"] {
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 20px;
@@ -171,17 +171,17 @@ div[role="radiogroup"] {
     border-radius: 12px; padding: 4px; gap: 4px; width: fit-content;
     max-width: 100%;
 }
-div[role="radiogroup"] > label {
+div[role="radiogroup"] [data-testid="stRadioOption"] {
     display: flex; align-items: center; justify-content: center; gap: 6px;
     padding: 9px 12px; border-radius: 8px; margin: 0 !important;
     min-height: 44px; cursor: pointer;
     transition: background-color .16s ease, box-shadow .16s ease;
 }
-div[role="radiogroup"] > label:has(input:checked) {
+div[role="radiogroup"] [data-testid="stRadioOption"]:has(input:checked) {
     background: #35294f; box-shadow: inset 0 0 0 1px #a88beb;
 }
-div[role="radiogroup"] > label:has(input:checked) p { color: #f0eaff !important; }
-div[role="radiogroup"] > label:hover { background-color: #292638; }
+div[role="radiogroup"] [data-testid="stRadioOption"]:has(input:checked) p { color: #f0eaff !important; }
+div[role="radiogroup"] [data-testid="stRadioOption"]:hover { background-color: #292638; }
 .stTextInput input, .stNumberInput input {
     color: var(--text) !important; background: var(--surface-raised) !important;
     padding: 11px 12px !important; min-height: 44px;
@@ -213,7 +213,7 @@ div[role="radiogroup"] > label:hover { background-color: #292638; }
 
 /* Visible keyboard focus (including the native radio controls) */
 .stApp :is(button, a, input, textarea, [tabindex]):focus-visible,
-.stApp [role="radiogroup"] > label:has(:focus-visible),
+.stApp [role="radiogroup"] [data-testid="stRadioOption"]:has(:focus-visible),
 .stApp .stCheckbox label:has(:focus-visible) {
     outline: 2px solid var(--focus) !important;
     outline-offset: 3px;
@@ -298,13 +298,14 @@ hr { border-color: var(--line) !important; }
     .feature { padding: 12px; gap: 5px; }
     .features { gap: 8px; margin: 16px 0 8px; }
     div[data-testid="stVerticalBlockBorderWrapper"],
-    div[data-testid="stVerticalBlock"][data-border="true"] { padding: .875rem; }
+    div.st-key-shorts_form, div[class*="st-key-clip_card_"] { padding: .875rem; }
     [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: 1rem; }
     [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
         flex: 1 1 100% !important; width: 100% !important; min-width: 0 !important;
     }
     div[role="radiogroup"] { width: 100%; }
-    div[role="radiogroup"] > label { flex: 1 1 auto; }
+    div[role="radiogroup"] > div { flex: 1 1 auto; min-width: 0; }
+    div[role="radiogroup"] [data-testid="stRadioOption"] { width: 100%; }
     [data-testid="stFileUploaderDropzone"] { padding: 12px; flex-wrap: wrap; }
     .nav-tag { font-size: .8rem; }
 }
@@ -986,7 +987,7 @@ if False:
     story_ui(run_command, make_captions)
     st.stop()
 
-with st.container(border=True):
+with st.container(border=True, key="shorts_form"):
 
     st.subheader("Create your shorts")
 
@@ -1194,7 +1195,7 @@ if st.session_state.get("clips"):
 
     for index, clip in enumerate(clips):
 
-        with st.container(border=True):
+        with st.container(border=True, key=f"clip_card_{index}"):
 
             left, right = st.columns([1, 1], gap="large")
 
