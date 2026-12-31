@@ -1,4 +1,8 @@
 import io
+import json
+import logging
+import re
+import threading
 import math
 import http.client
 import ipaddress
@@ -11,7 +15,7 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 import numpy as np
 import streamlit as st
@@ -35,6 +39,9 @@ PHONE_LINK = "+916005090551"
 EMAIL = "vermaatul2946@gmail.com"
 
 MAX_DURATION = 10800  # 180 minutes
+MAX_SOURCE_BYTES = 500 * 1024 * 1024
+MAX_BATCH_BYTES = 200 * 1024 * 1024
+SESSION_COOLDOWN = 10
 VIDEO_EXTS = {".mp4", ".webm", ".mkv", ".mov"}
 DEFAULT_BGUTIL_URL = "https://bgutil-ytdlp-pot-provider-3r7r.onrender.com"
 
@@ -360,6 +367,58 @@ def get_secret(key, default=""):
     return os.getenv(key, default)
 
 
+class UserInputError(ValueError):
+    """A deliberately safe validation message."""
+
+
+@st.cache_resource
+def processing_lock():
+    return threading.Lock()
+
+
+def validate_source_size(src):
+    if not 0 < src.stat().st_size <= MAX_SOURCE_BYTES:
+        raise UserInputError("Video file must be non-empty and no larger than 500 MB.")
+
+
+def media_input_args(src):
+    """Force a real video container and disable FFmpeg network access."""
+    validate_source_size(src)
+    with src.open("rb") as file:
+        header = file.read(16)
+    common = ["-protocol_whitelist", "file,pipe"]
+    if header.startswith(b"\x1a\x45\xdf\xa3"):
+        return common + ["-f", "matroska", "-i", str(src)]
+    if len(header) >= 8 and header[4:8] in {b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"}:
+        return common + ["-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0", "-i", str(src)]
+    raise UserInputError("Unsupported video container. Upload MP4, MOV, MKV or WEBM.")
+
+
+def youtube_video_url(url):
+    """Accept a single video ID, not a playlist or arbitrary extractor target."""
+    try:
+        if not isinstance(url, str) or len(url) > 4096 or any(ord(c) < 32 for c in url):
+            raise ValueError
+        p = urlparse(url.strip())
+        if p.scheme != "https" or p.username or p.password or p.port not in (None, 443):
+            raise ValueError
+        if p.hostname == "youtu.be":
+            video_id = p.path.strip("/")
+        elif p.hostname in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
+            if p.path == "/watch":
+                video_id = parse_qs(p.query, max_num_fields=64).get("v", [""])[0]
+            else:
+                match = re.fullmatch(r"/(?:shorts|live|embed)/([A-Za-z0-9_-]{11})/?", p.path)
+                video_id = match.group(1) if match else ""
+        else:
+            video_id = ""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise UserInputError("Enter a valid HTTPS YouTube video URL.") from None
+    return "https://www.youtube.com/watch?v=" + video_id
+
+
 def run_command(args, cwd=None):
     try:
         result = subprocess.run(
@@ -370,20 +429,29 @@ def run_command(args, cwd=None):
             timeout=900,
             cwd=cwd,
         )
-    except subprocess.CalledProcessError as error:
-        details = (error.stderr or b"").decode(errors="ignore").strip()
-        raise RuntimeError(details[-400:] or f"{args[0]} failed.") from error
+    except subprocess.CalledProcessError:
+        raise RuntimeError("Media processing failed.") from None
     return result.stdout
 
 
 def get_video_duration(src):
     output = run_command([
-        "ffprobe", "-v", "error",
-        "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1",
-        str(src),
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "format=duration:stream=width,height",
+        "-of", "json", *media_input_args(src),
     ])
-    return float(output.decode().strip())
+    try:
+        metadata = json.loads(output)
+        stream = metadata["streams"][0]
+        width, height = int(stream["width"]), int(stream["height"])
+        duration = float(metadata["format"]["duration"])
+    except (ValueError, TypeError, KeyError, IndexError, OverflowError):
+        raise UserInputError("The file is not a readable video.") from None
+    if not (0 < width <= 4096 and 0 < height <= 4096 and width * height <= 4096 * 2160):
+        raise UserInputError("Input video resolution exceeds the supported 4K limit.")
+    if not math.isfinite(duration) or not 0 < duration <= MAX_DURATION:
+        raise UserInputError("Video must be under 180 minutes.")
+    return duration
 
 
 def fmt_time(seconds):
@@ -411,16 +479,28 @@ def find_node():
 
 def download_direct(url, folder):
     """Fetch a bounded HTTPS MP4 from a public IP, without redirects."""
-    parsed = urlparse(url)
-    if (parsed.scheme != "https" or not parsed.hostname or parsed.username
-            or parsed.password or parsed.port not in (None, 443)
-            or not parsed.path.lower().endswith(".mp4")):
-        raise ValueError("Enter a public HTTPS URL ending in .mp4.")
+    try:
+        if not isinstance(url, str) or len(url) > 4096 or any(ord(c) < 32 for c in url):
+            raise ValueError
+        parsed = urlparse(url)
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                or parsed.password or parsed.port not in (None, 443)
+                or parsed.fragment or not parsed.path.lower().endswith(".mp4")):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise UserInputError("Enter a public HTTPS URL ending in .mp4.") from None
     host = parsed.hostname
-    addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-    ips = [entry[4][0] for entry in addresses]
-    if not ips or any(not ipaddress.ip_address(ip).is_global for ip in ips):
-        raise ValueError("Only public video servers are allowed.")
+    try:
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        ips = list(dict.fromkeys(entry[4][0] for entry in addresses))
+        permitted = bool(ips) and all(
+            ipaddress.ip_address(ip).is_global and not ipaddress.ip_address(ip).is_multicast
+            for ip in ips
+        )
+    except (OSError, ValueError):
+        raise UserInputError("The video server could not be resolved.") from None
+    if not permitted:
+        raise UserInputError("Only public video servers are allowed.")
     class PinnedHTTPS(http.client.HTTPSConnection):
         def connect(self):
             raw = socket.create_connection((ips[0], 443), timeout=20)
@@ -438,27 +518,27 @@ def download_direct(url, folder):
         conn.request("GET", path, headers={"Accept": "video/mp4, application/octet-stream"})
         response = conn.getresponse()
         if response.status != 200:
-            raise ValueError(f"Video server returned HTTP {response.status}. Redirects are not supported.")
+            raise UserInputError(f"Video server returned HTTP {response.status}. Redirects are not supported.")
         mime = response.getheader("Content-Type", "").split(";")[0].strip().lower()
         if mime not in {"video/mp4", "application/octet-stream"}:
-            raise ValueError("The URL did not return an MP4 video.")
+            raise UserInputError("The URL did not return an MP4 video.")
         declared = response.getheader("Content-Length")
         if declared and int(declared) > limit:
-            raise ValueError("Direct video limit is 200 MB.")
+            raise UserInputError("Direct video limit is 200 MB.")
         total = 0
         with target.open("wb") as output:
             while True:
                 if time.monotonic() > deadline:
-                    raise ValueError("Direct download timed out.")
+                    raise UserInputError("Direct download timed out.")
                 chunk = response.read(65536)
                 if not chunk:
                     break
                 total += len(chunk)
                 if total > limit:
-                    raise ValueError("Direct video limit is 200 MB.")
+                    raise UserInputError("Direct video limit is 200 MB.")
                 output.write(chunk)
         if not total:
-            raise ValueError("Empty video response.")
+            raise UserInputError("Empty video response.")
         return target
     finally:
         conn.close()
@@ -473,29 +553,16 @@ def flashdata_budget():
 def download_flashdata(url, folder, progress):
     import requests
     import uuid
-    import re
-    from urllib.parse import parse_qs
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.username or parsed.password:
-        raise ValueError("Enter a valid HTTPS YouTube URL.")
-    if parsed.hostname == "youtu.be":
-        video_id = parsed.path.strip("/")
-    elif parsed.hostname in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
-        video_id = parse_qs(parsed.query).get("v", [""])[0] if parsed.path == "/watch" else (
-            parsed.path.split("/")[2] if parsed.path.startswith("/shorts/") else "")
-    else:
-        video_id = ""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
-        raise ValueError("Enter a valid YouTube video link.")
+    canonical_url = youtube_video_url(url)
     key = get_secret("FLASHDATA_API_KEY")
     if not key:
-        raise ValueError("FlashData API is not configured.")
+        raise UserInputError("FlashData API is not configured.")
     # Shared, conservative process-local cap. Provider-side hard limits are also required.
     budget = flashdata_budget()
     limit = max(0, min(20, int(get_secret("FLASHDATA_MAX_JOBS", "2"))))
     with budget["lock"]:
         if budget["used"] >= limit:
-            raise ValueError("YouTube test quota reached. Use upload or direct MP4.")
+            raise UserInputError("YouTube test quota reached. Use upload or direct MP4.")
         budget["used"] += 1
     host = "youtube-downloader-video-audio-and-shorts-by-flashdata.p.rapidapi.com"
     base = "https://" + host
@@ -505,28 +572,28 @@ def download_flashdata(url, folder, progress):
             response = requests.request(method, base + path, headers=headers,
                                         timeout=30, allow_redirects=False, **kwargs)
         except requests.RequestException:
-            raise RuntimeError("FlashData connection failed.") from None
+            raise UserInputError("FlashData connection failed.") from None
         if response.status_code not in (200, 201, 202):
-            raise RuntimeError(f"FlashData API returned HTTP {response.status_code}. Check subscription and quota.")
+            raise UserInputError(f"FlashData API returned HTTP {response.status_code}. Check subscription and quota.")
         return response.json()
     # Submit endpoint path must match the provider's POST code snippet.
     submit_path = get_secret("FLASHDATA_SUBMIT_PATH")
     if not re.fullmatch(r"/rapidapi/youtube-download/[A-Za-z0-9/_-]*", submit_path or ""):
-        raise ValueError("FlashData submit endpoint is not configured.")
+        raise UserInputError("FlashData submit endpoint is not configured.")
     try:
         response = requests.post(base + submit_path, headers={**headers, "Idempotency-Key": uuid.uuid4().hex},
-                                 json={"url": "https://www.youtube.com/watch?v=" + video_id,
+                                 json={"url": canonical_url,
                                        "download_type": "audio_video", "output_format": "mp4",
                                        "video_quality": "<=360", "fps": "<=30", "audio_language": "original"},
                                  timeout=30, allow_redirects=False)
     except requests.RequestException:
-        raise RuntimeError("FlashData submission failed.") from None
+        raise UserInputError("FlashData submission failed.") from None
     if response.status_code not in (200, 201, 202):
-        raise RuntimeError(f"FlashData submit returned HTTP {response.status_code}. Check subscription and quota.")
+        raise UserInputError(f"FlashData submit returned HTTP {response.status_code}. Check subscription and quota.")
     job = response.json()
     job_id = job.get("id", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", job_id):
-        raise RuntimeError("FlashData did not return a valid task ID.")
+        raise UserInputError("FlashData did not return a valid task ID.")
     path = "/rapidapi/youtube-download/jobs/" + job_id
     deadline = time.monotonic() + 240
     while time.monotonic() < deadline:
@@ -536,30 +603,32 @@ def download_flashdata(url, folder, progress):
         if state in {"completed", "complete", "success", "succeeded", "ready", "finished", "done"}:
             break
         if state in {"failed", "error", "cancelled", "expired", "canceled"}:
-            raise RuntimeError("FlashData conversion failed.")
+            raise UserInputError("FlashData conversion failed.")
         time.sleep(5)
     else:
-        raise RuntimeError("FlashData conversion timed out or returned an unknown status.")
+        raise UserInputError("FlashData conversion timed out or returned an unknown status.")
     file = call("GET", path + "/file")
     if int(file.get("size_bytes") or 0) > 200 * 1024 * 1024:
-        raise ValueError("Converted video exceeds 200 MB.")
+        raise UserInputError("Converted video exceeds 200 MB.")
     progress.progress(10, text="Downloading converted MP4...")
     return download_direct(file.get("download_url", ""), folder)
 
 
 def download_youtube(url, folder, quality=1080):
-    parsed = urlparse(url)
-
-    allowed_hosts = {
-        "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
-    }
-
-    if parsed.scheme != "https" or parsed.hostname not in allowed_hosts:
-        raise ValueError("Please enter a valid HTTPS YouTube URL.")
+    url = youtube_video_url(url)
 
     extractor_args = {
         "youtube": {"player_client": ["mweb", "web_safari", "tv"]},
     }
+    download_deadline = time.monotonic() + 900
+
+    def enforce_download_budget(_status):
+        if time.monotonic() > download_deadline:
+            raise UserInputError("YouTube download timed out.")
+        # Both audio and video streams count toward the same download budget.
+        total = sum(f.stat().st_size for f in folder.iterdir() if f.is_file())
+        if total > MAX_SOURCE_BYTES:
+            raise UserInputError("YouTube download exceeds 500 MB.")
 
     options = {
         # Prefer IPv4: some hosted environments resolve YouTube media to IPv6
@@ -570,14 +639,15 @@ def download_youtube(url, folder, quality=1080):
         "merge_output_format": "mp4",
         "outtmpl": str(folder / "source.%(ext)s"),
         "noplaylist": True,
-        "max_filesize": 1024 ** 3,
+        "max_filesize": MAX_SOURCE_BYTES,
+        "progress_hooks": [enforce_download_budget],
         "socket_timeout": 45,
         "retries": 8,
         "fragment_retries": 8,
         "extractor_retries": 5,
         "file_access_retries": 3,
-        "quiet": False,
-        "no_warnings": False,
+        "quiet": True,
+        "no_warnings": True,
         "verbose": False,
     }
 
@@ -595,21 +665,16 @@ def download_youtube(url, folder, quality=1080):
     if bgutil_home:
         extractor_args["youtubepot-bgutilscript"] = {"server_home": [bgutil_home]}
 
-    # Optional authorized YouTube cookies.
-    cookies = get_secret("YOUTUBE_COOKIES")
-    if cookies:
-        cookie_file = folder / "cookies.txt"
-        cookie_file.write_text(cookies, encoding="utf-8")
-        options["cookiefile"] = str(cookie_file)
+    # Do not expose the owner's authenticated YouTube session to public users.
 
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=False)
         if not info or info.get("is_live"):
-            raise ValueError("Invalid or live video.")
+            raise UserInputError("Invalid or live video.")
 
         duration = float(info.get("duration") or 0)
         if not 0 < duration <= MAX_DURATION:
-            raise ValueError("Video must be under 180 minutes.")
+            raise UserInputError("Video must be under 180 minutes.")
 
         # Reuse the freshly extracted metadata and signed media URLs rather than
         # extracting the video a second time before download.
@@ -623,6 +688,7 @@ def download_youtube(url, folder, quality=1080):
     if not files:
         raise RuntimeError("Downloaded video not found.")
 
+    validate_source_size(files[0])
     return files[0]
 
 
@@ -641,7 +707,8 @@ def analyze_audio(src, duration, clip_length, count, progress):
     try:
         raw_audio = run_command([
             "ffmpeg", "-v", "error",
-            "-i", str(src),
+            *media_input_args(src),
+            "-t", str(min(duration, MAX_DURATION)),
             "-vn", "-ac", "1", "-ar", str(sample_rate),
             "-f", "s16le", "-",
         ])
@@ -649,7 +716,7 @@ def analyze_audio(src, duration, clip_length, count, progress):
         audio = np.frombuffer(raw_audio, dtype="<i2").astype(np.float32) / 32768.0
 
         if len(audio) < sample_rate:
-            raise ValueError("No audio found.")
+            raise UserInputError("No audio found.")
 
         usable = (len(audio) // sample_rate) * sample_rate
         per_second = audio[:usable].reshape(-1, sample_rate)
@@ -667,7 +734,7 @@ def analyze_audio(src, duration, clip_length, count, progress):
 
     last_start = int(duration - clip_length)
     if last_start < 0:
-        raise ValueError("Video is shorter than clip duration.")
+        raise UserInputError("Video is shorter than clip duration.")
 
     starts = list(range(0, last_start + 1, 5))
     if last_start not in starts:
@@ -732,7 +799,7 @@ def caption_model():
 
 def make_captions(src, folder, start, length, settings):
     raw = run_command(["ffmpeg", "-v", "error", "-ss", str(start),
-                       "-i", str(src), "-t", str(length), "-vn", "-ac", "1",
+                       *media_input_args(src), "-t", str(length), "-vn", "-ac", "1",
                        "-ar", "16000", "-f", "f32le", "-"])
     audio = np.frombuffer(raw, dtype="<f4").copy()
     if not audio.size:
@@ -778,13 +845,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 def plan_parts(duration, count, length, first_part=1):
     """Return contiguous numbered parts (including a shorter final part) and the total."""
     if not math.isfinite(duration) or not 0 < duration <= MAX_DURATION:
-        raise ValueError("Maximum supported video duration is 180 minutes.")
+        raise UserInputError("Maximum supported video duration is 180 minutes.")
     if not 1 <= count <= 5 or not 30 <= length <= 60 or first_part < 1:
-        raise ValueError("Choose 1–5 parts, a duration of 30–60 seconds, and a valid starting part.")
+        raise UserInputError("Choose 1–5 parts, a duration of 30–60 seconds, and a valid starting part.")
     # Ignore a negligible container-duration rounding tail (< 0.05 seconds).
     total = max(1, math.ceil(max(0.0, duration - 0.05) / length))
     if first_part > total:
-        raise ValueError(f"This video has only {total} part(s) at {length} seconds each.")
+        raise UserInputError(f"This video has only {total} part(s) at {length} seconds each.")
     plan = []
     for number in range(first_part, min(total, first_part + count - 1) + 1):
         start = (number - 1) * length
@@ -819,7 +886,7 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
     duration = get_video_duration(src)
 
     if not 0 < duration <= MAX_DURATION:
-        raise ValueError("Maximum supported video duration is 180 minutes.")
+        raise UserInputError("Maximum supported video duration is 180 minutes.")
 
     if part_mode:
         ordered, total_parts = plan_parts(duration, count, length, first_part)
@@ -827,12 +894,13 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
         progress.progress(25, text=f"Preparing parts {ordered[0][0]}–{ordered[-1][0]} of {total_parts}...")
     else:
         if duration < count * length:
-            raise ValueError("Video is too short for the selected number of clips.")
+            raise UserInputError("Video is too short for the selected number of clips.")
         starts, hype = analyze_audio(src, duration, length, count, progress)
         segments = [(start, length, None, score) for start, score in zip(starts, hype)]
         total_parts = None
 
     results = []
+    batch_bytes = 0
 
     for index, (start, actual_length, part_number, score) in enumerate(segments):
         label = f"part {part_number}" if part_mode else f"clip {index + 1}"
@@ -853,9 +921,8 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
                 else:
                     st.warning(f"Clip {index + 1}: no speech detected; exporting without captions.")
             except Exception as exc:
-                import logging
-                logging.getLogger("reelix").exception("Caption transcription failed")
-                st.warning(f"Clip {index + 1}: transcription unavailable ({type(exc).__name__}); exporting without captions. See app logs for details.")
+                logging.getLogger("reelix").warning("Caption transcription unavailable (%s)", type(exc).__name__)
+                st.warning(f"Clip {index + 1}: transcription unavailable; exporting without captions.")
         if part_mode and show_part_label:
             write_part_label(folder, part_number, actual_length)
             # Add the label after optional speech captions. Existing filters end with [v].
@@ -863,7 +930,7 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
         run_command([
             "ffmpeg", "-v", "error", "-y",
             "-ss", str(start),
-            "-i", str(src),
+            *media_input_args(src),
             "-t", f"{actual_length:.6f}",
             "-filter_complex", video_filter,
             "-map", "[v]",
@@ -875,12 +942,16 @@ def generate_clips(src, folder, count, length, progress, captions=None, quality=
             "-c:a", "aac",
             "-b:a", "192k",
             "-movflags", "+faststart",
+            "-fs", str(MAX_BATCH_BYTES - batch_bytes + 1024 * 1024),
             str(output),
         ], cwd=str(folder))
 
         if not output.exists() or output.stat().st_size == 0:
             raise RuntimeError("A clip could not be rendered.")
 
+        batch_bytes += output.stat().st_size
+        if batch_bytes >= MAX_BATCH_BYTES:
+            raise UserInputError("Output batch exceeds 200 MB. Choose fewer clips or lower resolution.")
         results.append({
             "name": output.name,
             "data": output.read_bytes(),
@@ -995,29 +1066,44 @@ with st.container(border=True):
 
 if generate:
 
-    st.session_state.pop("clips", None)
-    st.session_state.pop("zip", None)
-
-    progress = st.progress(0, text="Preparing video...")
+    if not allowed:
+        st.error("Please confirm you have permission to process the video.")
+        st.stop()
+    if time.monotonic() - st.session_state.get("last_generation", -SESSION_COOLDOWN) < SESSION_COOLDOWN:
+        st.warning("Please wait a few seconds before starting another job.")
+        st.stop()
+    lock = processing_lock()
+    if not lock.acquire(blocking=False):
+        st.warning("Reelix is busy processing another video. Try again shortly.")
+        st.stop()
 
     try:
+        st.session_state.pop("clips", None)
+        st.session_state.pop("zip", None)
+        progress = st.progress(0, text="Preparing video...")
         with tempfile.TemporaryDirectory(prefix="Reelix_") as temporary:
 
             folder = Path(temporary)
 
             if mode == "Upload video":
                 if upload is None:
-                    raise ValueError("Please upload a video first.")
+                    raise UserInputError("Please upload a video first.")
 
-                src = folder / ("source" + Path(upload.name).suffix.lower())
-                src.write_bytes(upload.getbuffer())
+                suffix = Path(upload.name).suffix.lower()
+                if suffix not in VIDEO_EXTS:
+                    raise UserInputError("Upload MP4, MOV, MKV or WEBM.")
+                if not 0 < upload.size <= MAX_SOURCE_BYTES:
+                    raise UserInputError("Upload a non-empty video up to 500 MB.")
+                src = folder / ("source" + suffix)
+                with src.open("wb") as output:
+                    output.write(upload.getbuffer())
 
             elif mode == "Direct MP4 link":
                 progress.progress(5, text="Downloading MP4...")
                 src = download_direct(url.strip(), folder)
             else:
                 if not url.strip():
-                    raise ValueError("Please enter a YouTube URL.")
+                    raise UserInputError("Please enter a YouTube URL.")
 
                 progress.progress(5, text="Downloading video...")
                 if get_secret("FLASHDATA_API_KEY"):
@@ -1030,7 +1116,7 @@ if generate:
 
         # Build the ZIP once, not on every rerun.
         buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
             for clip in clips:
                 archive.writestr(clip["name"], clip["data"])
 
@@ -1042,13 +1128,21 @@ if generate:
     except subprocess.TimeoutExpired:
         st.error("Processing timed out. Try a shorter video.")
 
-    except Exception as error:
-        message = str(error)
+    except UserInputError as error:
+        st.error(str(error))
 
-        if mode == "YouTube link" and not get_secret("FLASHDATA_API_KEY") and any(term in message.lower() for term in ("403", "429", "not a bot", "sign in")):
+    except Exception as error:
+        message = str(error).lower()
+        logging.getLogger("reelix").warning("Processing failed (%s)", type(error).__name__)
+        if mode == "YouTube link" and not get_secret("FLASHDATA_API_KEY") and any(term in message for term in ("403", "429", "not a bot", "sign in")):
             st.error("YouTube restricted this cloud server. Upload an authorized video file or use a direct MP4 link instead.")
+        elif mode == "YouTube link":
+            st.error("YouTube download or processing failed. Try uploading an authorized video file.")
         else:
-            st.error(f"Processing failed: {message}")
+            st.error("Video processing failed. Check the file or link and try again.")
+    finally:
+        st.session_state["last_generation"] = time.monotonic()
+        lock.release()
 
 
 # ==========================================
