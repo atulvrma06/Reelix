@@ -330,7 +330,7 @@ hr { border-color: rgba(255, 255, 255, .08) !important; }
 HERO = """
 <div class="nav">
   <div class="logo"><span class="logo-mark">✂</span>REELIX</div>
-  <span class="nav-tag">Shorts Studio · v2</span>
+  <span class="nav-tag">Free Shorts Studio · v2</span>
 </div>
 
 <div class="hero">
@@ -1221,6 +1221,7 @@ st.markdown(f"""
 <p>Designed &amp; Developed by <strong style="color:white;">{DEVELOPER}</strong></p>
 <p>📞 <a href="tel:{PHONE_LINK}">{PHONE}</a></p>
 <p>✉️ <a href="mailto:{EMAIL}">{EMAIL}</a></p>
-<p style="font-size:12px;">© 2026 Reelix AI. All Rights Reserved.</p>
+<p>Free to use. No subscription or account required.</p>
+<p style="font-size:12px;">© 2026–2027 Reelix AI by {DEVELOPER}. All rights reserved in original Reelix software. Third-party components retain their respective licences.</p>
 </div>
 """, unsafe_allow_html=True)
