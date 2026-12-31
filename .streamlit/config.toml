@@ -7,3 +7,8 @@ textColor = "#f4f3ff"
 [server]
 maxUploadSize = 500
 headless = true
+enableCORS = true
+enableXsrfProtection = true
+
+[client]
+showErrorDetails = "none"
