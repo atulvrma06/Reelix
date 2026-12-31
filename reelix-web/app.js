@@ -11,12 +11,12 @@ const supported = typeof MediaRecorder !== "undefined" && typeof HTMLCanvasEleme
 function recorderFormat() {
   if (!supported) return null;
   const candidates = [
-    ["video/mp4", "mp4"], ["video/webm;codecs=vp8,opus", "webm"], ["video/webm", "webm"]
+    ["video/mp4;codecs=avc1,mp4a.40.2", "mp4"], ["video/mp4", "mp4"], ["video/webm;codecs=vp8,opus", "webm"], ["video/webm", "webm"]
   ];
   return candidates.map(([mime,ext]) => ({mime,ext})).find(f => MediaRecorder.isTypeSupported(f.mime)) || null;
 }
 const format = recorderFormat();
-$("format-info").textContent = format ? "Export format: " + format.ext.toUpperCase() + " · Original audio · Processing stays on your device." : "This browser does not support local recording. Try a current version of Chrome or Edge.";
+$("format-info").textContent = format ? "Export format: " + format.ext.toUpperCase() + (format.mime.includes("avc1") ? " (H.264/AAC)" : format.ext === "mp4" ? " (browser-selected codec; social-platform support varies)" : "") + " · Original audio · Processing stays on your device." : "This browser does not support local recording. Try a current version of Chrome or Edge.";
 function timecode(t) { const s = Math.max(0, Math.floor(t)); const h = Math.floor(s/3600), m = Math.floor(s/60)%60; return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(s%60).padStart(2,"0"); }
 function sizeText(bytes) { return (bytes/1024/1024).toFixed(1) + " MB"; }
 function showError(message="") { controls.error.hidden = !message; controls.error.textContent = message; }
