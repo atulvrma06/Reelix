@@ -27,7 +27,7 @@ import yt_dlp
 # ==========================================
 
 st.set_page_config(
-    page_title="Reelix AI | Shorts Studio",
+    page_title="Reelix AI — Free Shorts Studio",
     page_icon="✂️",
     layout="wide",
 )
@@ -52,299 +52,292 @@ DEFAULT_BGUTIL_URL = "https://bgutil-ytdlp-pot-provider-3r7r.onrender.com"
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-
 :root {
-    --bg: #07080f;
-    --card: rgba(20, 20, 40, .62);
-    --line: rgba(255, 255, 255, .08);
-    --violet: #8b5cf6;
-    --pink: #ec4899;
-    --cyan: #22d3ee;
-    --text: #f5f4ff;
-    --muted: #9b9dbd;
+    --bg: #0a0b12;
+    --surface: #13141e;
+    --surface-raised: #1a1b28;
+    --line: #303141;
+    --violet: #b8a5ff;
+    --pink: #ed9ac7;
+    --text: #f5f4fa;
+    --muted: #b0afc0;
+    --success: #8be0b6;
+    --danger: #ffb4b4;
+    --radius: 16px;
+    --focus: #c4b5fd;
 }
 
-html, body, [class*="css"], .stApp {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+html, body, .stApp, .stApp [data-testid="stMarkdownContainer"],
+.stApp button, .stApp input, .stApp textarea {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums slashed-zero;
 }
 
 .stApp {
-    background:
-        radial-gradient(1000px 520px at 12% -8%, rgba(139, 92, 246, .38), transparent 60%),
-        radial-gradient(800px 520px at 95% 0%, rgba(236, 72, 153, .24), transparent 60%),
-        radial-gradient(900px 600px at 50% 115%, rgba(34, 211, 238, .14), transparent 60%),
-        var(--bg);
     color: var(--text);
+    background:
+        radial-gradient(ellipse at 14% 0%, rgba(126, 80, 211, .15), transparent 45%),
+        radial-gradient(ellipse at 100% 0%, rgba(182, 66, 132, .10), transparent 40%),
+        var(--bg);
 }
-
-/* subtle grid texture */
-.stApp::before {
-    content: "";
-    position: fixed; inset: 0;
-    background-image:
-        linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
-    background-size: 46px 46px;
-    mask-image: radial-gradient(ellipse at 50% 0%, #000 20%, transparent 75%);
-    -webkit-mask-image: radial-gradient(ellipse at 50% 0%, #000 20%, transparent 75%);
-    pointer-events: none;
-    z-index: 0;
-}
-
 #MainMenu, footer, [data-testid="stToolbar"] { visibility: hidden; }
 header[data-testid="stHeader"] { background: transparent; }
-
 .block-container {
     max-width: 1000px;
-    padding-top: 1.2rem;
-    padding-bottom: 4rem;
-    position: relative;
-    z-index: 1;
+    padding: 2rem 2rem 3rem;
+    min-width: 0;
 }
+[data-testid="stVerticalBlock"], [data-testid="stHorizontalBlock"],
+[data-testid="stColumn"], [data-testid="stElementContainer"] {
+    min-width: 0;
+}
+[data-testid="stMarkdownContainer"] { overflow-wrap: anywhere; }
 
-/* ---------- Nav ---------- */
+/* Brand and introduction */
 .nav {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 4px 0;
+    gap: 12px; min-height: 44px; flex-wrap: wrap;
 }
 .logo {
     display: flex; align-items: center; gap: 10px;
-    font-weight: 800; letter-spacing: .32em; font-size: .95rem; color: #fff;
+    font-size: 1rem; font-weight: 750; letter-spacing: .15em; color: var(--text);
 }
 .logo-mark {
-    width: 34px; height: 34px; border-radius: 11px;
-    display: grid; place-items: center; font-size: 1rem;
-    background: linear-gradient(135deg, var(--violet), var(--pink));
-    box-shadow: 0 8px 24px -6px rgba(168, 85, 247, .8);
+    width: 36px; height: 36px; border-radius: 11px;
+    display: grid; place-items: center; font-size: 1.1rem;
+    background: linear-gradient(140deg, #6543bb, #aa4582);
+    color: #fff;
+    box-shadow: 0 6px 20px rgba(132, 82, 212, .24);
 }
-.nav-tag {
-    font-size: .74rem; color: var(--muted); font-weight: 600;
-    padding: 6px 12px; border-radius: 999px;
-    border: 1px solid var(--line); background: rgba(255,255,255,.03);
-}
-
-/* ---------- Hero ---------- */
-.hero { text-align: center; padding: 48px 8px 12px; }
-
-.pill {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 7px 16px; border-radius: 999px;
-    background: rgba(139, 92, 246, .12);
-    border: 1px solid rgba(139, 92, 246, .35);
-    color: #ddd2ff; font-size: .74rem; font-weight: 700; letter-spacing: .16em;
-}
-.dot {
-    width: 7px; height: 7px; border-radius: 50%; background: #34d399;
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, .7);
-    animation: pulse 2s infinite;
-}
-@keyframes pulse {
-    70% { box-shadow: 0 0 0 9px rgba(52, 211, 153, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
-}
-
+.nav-tag { font-size: .875rem; color: var(--muted); font-weight: 600; }
+.hero { padding: 40px 0 4px; }
 .hero h1 {
-    font-size: clamp(2.5rem, 6.4vw, 4.8rem);
-    line-height: 1.04; letter-spacing: -0.05em; font-weight: 800;
-    color: #fff; margin: 24px 0 16px;
+    font-size: clamp(2rem, 5.6vw, 4rem);
+    line-height: 1.12; letter-spacing: -.045em; font-weight: 750;
+    color: var(--text); margin: 0 0 14px;
+    text-wrap: balance;
 }
 .grad {
-    background: linear-gradient(100deg, #a78bfa 0%, #f472b6 50%, #22d3ee 100%);
-    background-size: 200% auto;
+    background: linear-gradient(105deg, #c5b3ff 0%, #eeb0d3 100%);
     -webkit-background-clip: text; background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: shine 6s linear infinite;
 }
-@keyframes shine { to { background-position: 200% center; } }
-
 .hero p {
-    color: var(--muted); font-size: 1.08rem; line-height: 1.65;
-    max-width: 580px; margin: 0 auto;
+    color: var(--muted); font-size: 1rem; line-height: 1.65;
+    max-width: 660px; margin: 0;
 }
 
-/* ---------- Feature cards ---------- */
+/* Aligned, non-interactive feature cards */
 .features {
-    display: grid; grid-template-columns: repeat(4, 1fr);
-    gap: 14px; margin: 34px 0 30px;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px; margin: 22px 0 16px;
 }
 .feature {
-    padding: 18px 16px; border-radius: 18px;
-    background: var(--card); border: 1px solid var(--line);
-    backdrop-filter: blur(12px);
-    transition: transform .25s ease, border-color .25s ease;
-}
-.feature:hover { transform: translateY(-4px); border-color: rgba(139, 92, 246, .5); }
-.feature .ic {
-    width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
-    font-size: 1.1rem; margin-bottom: 12px;
-    background: linear-gradient(135deg, rgba(139,92,246,.3), rgba(236,72,153,.22));
-}
-.feature b { display: block; font-size: .9rem; color: #fff; margin-bottom: 3px; }
-.feature span { font-size: .78rem; color: var(--muted); line-height: 1.45; }
-@media (max-width: 800px) { .features { grid-template-columns: repeat(2, 1fr); } }
-
-/* ---------- Main cards ---------- */
-div[data-testid="stVerticalBlockBorderWrapper"] {
-    background: linear-gradient(160deg, rgba(30, 27, 62, .72), rgba(12, 14, 32, .72));
-    border: 1px solid rgba(139, 92, 246, .2);
-    border-radius: 24px;
-    box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(255,255,255,.05);
-    backdrop-filter: blur(16px);
-    padding: .9rem 1rem;
-}
-
-h2, h3 { letter-spacing: -0.03em; font-weight: 800; color: #fff; }
-label, .stRadio label p, .stSlider label p, .stCheckbox label p {
-    color: #cfd0ea !important; font-weight: 600 !important; font-size: .88rem !important;
-}
-
-/* ---------- Segmented radio ---------- */
-div[role="radiogroup"] {
-    background: rgba(255,255,255,.04);
+    display: flex; flex-direction: column; align-items: flex-start;
+    gap: 6px; padding: 16px;
+    border-radius: var(--radius); background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 14px; padding: 5px; gap: 4px; width: fit-content;
+    min-width: 0;
+}
+.feature .ic {
+    width: 34px; height: 34px; border-radius: 10px;
+    display: grid; place-items: center; font-size: 1rem;
+    background: #27223e; margin-bottom: 4px;
+}
+.feature b { font-size: .95rem; font-weight: 700; color: var(--text); }
+.feature span { font-size: .875rem; color: var(--muted); line-height: 1.5; }
+
+/* Form geometry and typography */
+div[data-testid="stVerticalBlockBorderWrapper"],
+div[data-testid="stVerticalBlock"][data-border="true"] {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    box-shadow: 0 12px 36px rgba(72, 49, 114, .15);
+    padding: 1.25rem;
+}
+h2, h3 { letter-spacing: -.025em; font-weight: 700; color: var(--text); }
+.stApp label, .stRadio label p, .stSlider label p, .stCheckbox label p {
+    color: var(--text) !important; font-weight: 600 !important; font-size: .9rem !important;
+    line-height: 1.5;
+}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
+    color: var(--muted) !important; font-size: .875rem !important; line-height: 1.55;
+}
+div[role="radiogroup"] {
+    display: flex; flex-wrap: wrap; align-items: stretch;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: 12px; padding: 4px; gap: 4px; width: fit-content;
+    max-width: 100%;
 }
 div[role="radiogroup"] > label {
-    padding: 8px 18px; border-radius: 10px; margin: 0 !important;
-    cursor: pointer; transition: background .2s ease;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 12px; border-radius: 8px; margin: 0 !important;
+    min-height: 44px; cursor: pointer;
+    transition: background-color .16s ease, box-shadow .16s ease;
 }
-div[role="radiogroup"] > label > div:first-child { display: none; }
 div[role="radiogroup"] > label:has(input:checked) {
-    background: linear-gradient(110deg, #7c4dff, #c04ee8 60%, #ec4899);
-    box-shadow: 0 6px 20px -6px rgba(168, 85, 247, .8);
+    background: #35294f; box-shadow: inset 0 0 0 1px #a88beb;
 }
-div[role="radiogroup"] > label:has(input:checked) p { color: #fff !important; }
-
-/* ---------- Inputs ---------- */
-.stTextInput input {
-    background: rgba(255, 255, 255, .05) !important;
-    border: 1px solid rgba(255, 255, 255, .12) !important;
-    border-radius: 14px !important;
-    color: #fff !important;
-    padding: 14px 16px !important;
+div[role="radiogroup"] > label:has(input:checked) p { color: #f0eaff !important; }
+div[role="radiogroup"] > label:hover { background-color: #292638; }
+.stTextInput input, .stNumberInput input {
+    color: var(--text) !important; background: var(--surface-raised) !important;
+    padding: 11px 12px !important; min-height: 44px;
 }
-.stTextInput input:focus {
-    border-color: var(--violet) !important;
-    box-shadow: 0 0 0 4px rgba(139, 92, 246, .22) !important;
+.stTextInput input::placeholder { color: var(--muted); opacity: 1; }
+.stTextInput [data-baseweb="input"], .stNumberInput [data-baseweb="input"],
+.stSelectbox [data-baseweb="select"] > div {
+    background: var(--surface-raised) !important;
+    border-radius: 10px !important; min-height: 44px;
 }
-
 [data-testid="stFileUploaderDropzone"] {
-    background: rgba(139, 92, 246, .05);
-    border: 1.5px dashed rgba(139, 92, 246, .5);
-    border-radius: 18px;
-    padding: 28px;
-    transition: background .2s ease, border-color .2s ease;
+    background: var(--surface-raised);
+    border: 1px dashed #74629b; border-radius: var(--radius);
+    padding: 20px; min-height: 104px;
+    transition: background-color .16s ease, border-color .16s ease;
 }
 [data-testid="stFileUploaderDropzone"]:hover {
-    background: rgba(139, 92, 246, .1);
-    border-color: var(--pink);
+    background: #211d30; border-color: var(--violet);
 }
-
+[data-testid="stFileUploaderDropzone"] button { min-height: 44px; }
+[data-testid="stFileUploader"] [data-testid="stFileUploaderFileName"] {
+    overflow-wrap: anywhere;
+}
 [data-testid="stSlider"] [role="slider"] {
-    background: #fff !important;
-    box-shadow: 0 0 0 5px rgba(139, 92, 246, .35);
+    background: #f5f4fa !important;
+    box-shadow: 0 0 0 4px rgba(139, 92, 246, .25);
+}
+.stCheckbox label { min-height: 44px; }
+
+/* Visible keyboard focus (including the native radio controls) */
+.stApp :is(button, a, input, textarea, [tabindex]):focus-visible,
+.stApp [role="radiogroup"] > label:has(:focus-visible),
+.stApp .stCheckbox label:has(:focus-visible) {
+    outline: 2px solid var(--focus) !important;
+    outline-offset: 3px;
+}
+.stApp [data-baseweb="select"]:focus-within,
+.stApp [data-testid="stFileUploaderDropzone"]:focus-within {
+    outline: 2px solid var(--focus); outline-offset: 2px;
 }
 
-/* ---------- Buttons ---------- */
+/* Stable buttons, no hover movement */
 .stButton button, .stDownloadButton button {
-    border-radius: 16px;
-    font-weight: 700;
-    min-height: 54px;
-    letter-spacing: .01em;
-    transition: transform .15s ease, box-shadow .2s ease, background .2s ease;
+    border-radius: 12px; min-height: 48px;
+    font-size: .94rem; font-weight: 700;
+    transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
 }
+.stButton button p, .stDownloadButton button p { white-space: nowrap; }
 .stButton button {
-    background: linear-gradient(110deg, #7c4dff, #c04ee8 60%, #ec4899);
-    color: #fff; border: 0;
-    box-shadow: 0 12px 34px -10px rgba(168, 85, 247, .8);
+    background: linear-gradient(110deg, #6441c0, #a03773);
+    color: #fff; border: 1px solid transparent;
+    box-shadow: 0 6px 18px rgba(130, 65, 179, .25);
 }
 .stButton button:hover:not(:disabled) {
-    transform: translateY(-2px);
-    box-shadow: 0 18px 42px -10px rgba(168, 85, 247, 1);
-    color: #fff;
+    border-color: var(--violet); color: #fff;
+    box-shadow: 0 6px 20px rgba(145, 83, 205, .4);
 }
-.stButton button:disabled { opacity: .35; }
-
+.stButton button:disabled {
+    background: #252532; color: #b0afc0 !important;
+    border-color: var(--line); box-shadow: none; opacity: 1;
+    cursor: not-allowed;
+}
 .stDownloadButton button {
-    background: rgba(255, 255, 255, .05);
-    border: 1px solid rgba(139, 92, 246, .4);
-    color: #ebe6ff;
+    background: var(--surface-raised); border: 1px solid #69578d; color: #efeaff;
 }
 .stDownloadButton button:hover {
-    border-color: var(--violet);
-    background: rgba(139, 92, 246, .18);
-    color: #fff;
+    border-color: var(--violet); background: #2a2340; color: #fff;
 }
 
-/* ---------- Progress ---------- */
+/* Progress and feedback */
 .stProgress > div > div > div > div {
-    background: linear-gradient(90deg, #7c4dff, #ec4899, #22d3ee);
+    background: linear-gradient(90deg, #9877f1, #cb82bb);
     border-radius: 999px;
 }
-
-/* ---------- Results ---------- */
+[data-testid="stAlert"] { border-radius: 12px; }
+[data-testid="stAlert"] p { font-size: .9rem; line-height: 1.55; }
 .badge {
-    display: inline-block; padding: 5px 13px; border-radius: 999px;
-    font-size: .76rem; font-weight: 700; margin: 0 6px 6px 0;
-    background: rgba(139, 92, 246, .16); color: #ddd2ff;
-    border: 1px solid rgba(139, 92, 246, .32);
+    display: inline-block; padding: 6px 10px; border-radius: 8px;
+    font-size: .875rem; font-weight: 600; margin: 0 6px 6px 0;
+    background: #29223f; color: #e4d8ff; border: 1px solid #493763;
 }
-.badge.hot {
-    background: rgba(244, 114, 182, .14); color: #fcd3e8;
-    border-color: rgba(244, 114, 182, .38);
-}
-.meter {
-    height: 8px; border-radius: 999px; background: rgba(255,255,255,.07);
-    overflow: hidden; margin: 8px 0 14px;
-}
+.badge.hot { background: #382638; color: #f6cbeb; border-color: #704563; }
+.meter { height: 8px; border-radius: 999px; background: #2b2b3a; overflow: hidden; margin: 8px 0 12px; }
 .meter > div {
     height: 100%; border-radius: 999px;
-    background: linear-gradient(90deg, #7c4dff, #ec4899, #fbbf24);
+    background: linear-gradient(90deg, #9877f1, #cb82bb);
 }
-
 [data-testid="stVideo"] video {
-    border-radius: 18px; max-height: 480px; background: #000;
-    box-shadow: 0 20px 50px -20px rgba(0,0,0,.9);
+    border-radius: 12px; max-height: 440px; width: 100%;
+    background: #08090f; object-fit: contain;
 }
 
-hr { border-color: rgba(255, 255, 255, .08) !important; }
-
-/* ---------- Footer ---------- */
+/* Ownership and support */
 .footer {
-    text-align: center; padding: 38px 15px 10px; margin-top: 64px;
-    border-top: 1px solid rgba(139, 92, 246, .2); color: var(--muted);
+    text-align: left; padding: 24px 0 0; margin-top: 36px;
+    border-top: 1px solid var(--line); color: var(--muted);
+    font-size: .875rem; line-height: 1.65;
 }
-.footer h2 {
-    letter-spacing: .5em; font-weight: 800; margin-bottom: 4px;
-    background: linear-gradient(100deg, #a78bfa, #f472b6);
-    -webkit-background-clip: text; background-clip: text;
-    -webkit-text-fill-color: transparent;
-}
-.footer p { margin: 4px 0; }
-.footer a { color: #c4b5fd; text-decoration: none; }
+.footer h2 { font-size: 1rem; color: var(--text); letter-spacing: .12em; margin: 0 0 8px; }
+.footer p { margin: 5px 0; }
+.footer a { color: var(--violet); text-decoration: underline; text-underline-offset: 3px; }
 .footer a:hover { color: #fff; }
+hr { border-color: var(--line) !important; }
+
+/* Mobile: content reflows instead of overflowing */
+@media (max-width: 800px) {
+    .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .block-container { padding-inline: 1.25rem; }
+}
+@media (max-width: 520px) {
+    .block-container { padding: 1.25rem .875rem 2rem; }
+    .hero { padding-top: 25px; }
+    .hero h1 { font-size: clamp(2rem, 8.5vw, 2.75rem); }
+    .feature { padding: 12px; gap: 5px; }
+    .features { gap: 8px; margin: 16px 0 8px; }
+    div[data-testid="stVerticalBlockBorderWrapper"],
+    div[data-testid="stVerticalBlock"][data-border="true"] { padding: .875rem; }
+    [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: 1rem; }
+    [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        flex: 1 1 100% !important; width: 100% !important; min-width: 0 !important;
+    }
+    div[role="radiogroup"] { width: 100%; }
+    div[role="radiogroup"] > label { flex: 1 1 auto; }
+    [data-testid="stFileUploaderDropzone"] { padding: 12px; flex-wrap: wrap; }
+    .nav-tag { font-size: .8rem; }
+}
+@media (max-width: 345px) {
+    .features { grid-template-columns: minmax(0, 1fr); }
+    .stButton button p, .stDownloadButton button p { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .stApp *, .stApp *::before, .stApp *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
 </style>
 """
 
 HERO = """
 <div class="nav">
   <div class="logo"><span class="logo-mark">✂</span>REELIX</div>
-  <span class="nav-tag">Free Shorts Studio · v2</span>
+  <span class="nav-tag">Free Shorts Studio</span>
 </div>
 
 <div class="hero">
-  <span class="pill"><span class="dot"></span>AI SHORTS STUDIO</span>
   <h1>Long videos.<br><span class="grad">Shorts that stand out.</span></h1>
-  <p>Create highlights from the most energetic moments, or split a video into
-     numbered chronological parts, ready to post.</p>
+  <p>Turn long videos into vertical highlights or numbered parts for Reels, Shorts and TikTok.</p>
 </div>
 
 <div class="features">
-  <div class="feature"><div class="ic">🎧</div><b>Energy detection</b><span>Finds exciting moments or splits into numbered parts</span></div>
-  <div class="feature"><div class="ic">📱</div><b>Up to 4K</b><span>True vertical for Shorts, Reels &amp; TikTok</span></div>
-  <div class="feature"><div class="ic">🌫️</div><b>Blurred backdrop</b><span>No ugly black bars, ever</span></div>
-  <div class="feature"><div class="ic">📦</div><b>One-click ZIP</b><span>Download every clip in one go</span></div>
+  <div class="feature"><div class="ic">🎧</div><b>Energy detection</b><span>Finds high-energy moments</span></div>
+  <div class="feature"><div class="ic">📱</div><b>Up to 4K</b><span>Vertical 9:16 exports</span></div>
+  <div class="feature"><div class="ic">🌫️</div><b>Blurred backdrop</b><span>Fills the vertical frame</span></div>
+  <div class="feature"><div class="ic">📦</div><b>One-click ZIP</b><span>Download your entire batch</span></div>
 </div>
 """
 
@@ -477,8 +470,8 @@ def find_node():
 # YOUTUBE DOWNLOAD
 # ==========================================
 
-def download_direct(url, folder):
-    """Fetch a bounded HTTPS MP4 from a public IP, without redirects."""
+def validate_direct_url(url):
+    """Validate URL syntax without making a network request."""
     try:
         if not isinstance(url, str) or len(url) > 4096 or any(ord(c) < 32 for c in url):
             raise ValueError
@@ -489,6 +482,12 @@ def download_direct(url, folder):
             raise ValueError
     except (ValueError, TypeError):
         raise UserInputError("Enter a public HTTPS URL ending in .mp4.") from None
+    return parsed
+
+
+def download_direct(url, folder):
+    """Fetch a bounded HTTPS MP4 from a public IP, without redirects."""
+    parsed = validate_direct_url(url)
     host = parsed.hostname
     try:
         addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
@@ -989,7 +988,7 @@ if False:
 
 with st.container(border=True):
 
-    st.subheader("✦ Create your shorts")
+    st.subheader("Create your shorts")
 
     mode = st.radio(
         "Source",
@@ -1014,6 +1013,27 @@ with st.container(border=True):
             "Upload your video",
             type=["mp4", "mov", "mkv", "webm"],
         )
+
+    source_problem = ""
+    if mode == "Upload video":
+        if upload is None:
+            source_problem = "Upload a video to get started."
+        elif Path(upload.name).suffix.lower() not in VIDEO_EXTS:
+            source_problem = "Choose an MP4, MOV, MKV or WEBM file."
+        elif not 0 < upload.size <= MAX_SOURCE_BYTES:
+            source_problem = "Choose a non-empty video up to 500 MB."
+    elif not url.strip():
+        source_problem = "Enter a video link to get started."
+    else:
+        try:
+            if mode == "YouTube link":
+                youtube_video_url(url.strip())
+            else:
+                validate_direct_url(url.strip())
+        except UserInputError as error:
+            source_problem = str(error)
+    if source_problem and (upload is not None or url.strip()):
+        st.error(source_problem)
 
     create_mode = st.radio(
         "Creation mode", ["Highlights", "Sequential parts"], horizontal=True,
@@ -1054,10 +1074,17 @@ with st.container(border=True):
     allowed = st.checkbox("I own this video or have permission to process it.")
 
     generate = st.button(
-        "✦ Generate parts" if part_mode else "✦ Generate shorts",
+        "Generate parts" if part_mode else "Generate shorts",
         use_container_width=True,
-        disabled=not allowed,
+        disabled=bool(source_problem) or not allowed,
     )
+    # Reserve a single line of guidance below the button across ordinary states.
+    if source_problem:
+        st.caption(source_problem if (upload is None and not url.strip()) else "Fix the source above to continue.")
+    elif not allowed:
+        st.caption("Confirm you have permission to process this video.")
+    else:
+        st.caption("Ready to generate your clips.")
 
 
 # ==========================================
@@ -1123,7 +1150,7 @@ if generate:
         st.session_state["clips"] = clips
         st.session_state["zip"] = buffer.getvalue()
 
-        st.success("Your numbered parts are ready! 🎉" if part_mode else "Your clips are ready! 🎉")
+        st.success("Your numbered parts are ready." if part_mode else "Your clips are ready.")
 
     except subprocess.TimeoutExpired:
         st.error("Processing timed out. Try a shorter video.")
@@ -1151,10 +1178,10 @@ if generate:
 
 if st.session_state.get("clips"):
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.divider()
     clips = st.session_state["clips"]
     is_parts = clips[0].get("part_number") is not None
-    st.subheader("✦ Your parts" if is_parts else "✦ Your shorts")
+    st.subheader("Your parts" if is_parts else "Your shorts")
     if is_parts:
         first = clips[0]["part_number"]
         last = clips[-1]["part_number"]
@@ -1176,10 +1203,10 @@ if st.session_state.get("clips"):
 
             with right:
                 if is_parts:
-                    st.markdown(f"### Part {clip['part_number']:02d}")
+                    st.markdown(f"### Part {clip['part_number']}")
                     st.caption(f"{fmt_time(clip['start'])}–{fmt_time(clip['start'] + clip['duration'])} · {clip['duration']:.1f} sec")
                 else:
-                    st.markdown(f"### Short {index + 1:02d}")
+                    st.markdown(f"### Short {index + 1}")
                     st.markdown(
                         f'<span class="badge">⏱ Starts at {fmt_time(clip["start"])}</span>'
                         f'<span class="badge hot">🔥 Hype {clip["hype"]}%</span>',
@@ -1217,11 +1244,10 @@ if st.session_state.get("clips"):
 st.markdown(f"""
 <div class="footer">
 <h2>{APP_NAME}</h2>
-<p>Long Videos. Viral Shorts.</p>
 <p>Designed &amp; Developed by <strong style="color:white;">{DEVELOPER}</strong></p>
 <p>📞 <a href="tel:{PHONE_LINK}">{PHONE}</a></p>
 <p>✉️ <a href="mailto:{EMAIL}">{EMAIL}</a></p>
 <p>Free to use. No subscription or account required.</p>
-<p style="font-size:12px;">© 2026–2027 Reelix AI by {DEVELOPER}. All rights reserved in original Reelix software. Third-party components retain their respective licences.</p>
+<p>© 2026–2027 Reelix AI by {DEVELOPER}. All rights reserved in original Reelix software. Third-party components retain their respective licences.</p>
 </div>
 """, unsafe_allow_html=True)
