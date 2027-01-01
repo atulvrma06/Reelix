@@ -1,5 +1,6 @@
 import {decodeMono,energyWindows,highlightPlan,silencePlan,sliceAudio,hasSignal,normalizeCaptions} from "./analysis.js";
 import {createTracker} from "./face.js";
+import {parseYouTubeLink} from "./youtube.js";
 const $ = id => document.getElementById(id);
 const controls = {
   file:$("file"), preview:$("preview"), mode:$("mode"), length:$("length"), count:$("count"),
@@ -9,6 +10,7 @@ const controls = {
 };
 let source = null, sourceURL = null, loading = false, job = null, clips = [], fileRevision = 0;
 let savedPart = 1, savedTime = 0, previousMode = controls.mode.value, audioCache=null;
+let youtube=null,pendingYoutubeStart=null;
 const LIMIT = 500 * 1024 * 1024;
 const supported = typeof MediaRecorder !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function" && !!(window.AudioContext || window.webkitAudioContext);
 function recorderFormat() {
@@ -64,6 +66,42 @@ function syncForm() {
   }
   controls.generate.disabled = !!job || loading || !format || !source || !plan.length || !controls.rights.checked;
 }
+function closeYouTubePreview(){
+  $("youtube-player").replaceChildren();$("youtube-preview").hidden=true;
+}
+function youtubeMessage(message=""){const el=$("youtube-message");el.textContent=message;el.hidden=!message;}
+function clearYouTubeReference(){
+  youtube=null;pendingYoutubeStart=null;closeYouTubePreview();$("youtube-actions").hidden=true;youtubeMessage();
+}
+$("source-type").addEventListener("change",()=>{
+  const on=$("source-type").value==="youtube";$("youtube-source").hidden=!on;
+  $("file-label").textContent=on?"Original video file (required)":"Video file";
+  if(!on)clearYouTubeReference();
+});
+$("youtube-url").addEventListener("input",clearYouTubeReference);
+$("youtube-url").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("load-youtube").click()}});
+$("load-youtube").addEventListener("click",()=>{
+  clearYouTubeReference();
+  try{
+    youtube=parseYouTubeLink($("youtube-url").value);
+    const frame=document.createElement("iframe");
+    frame.src=youtube.embedUrl;frame.title="YouTube video reference";frame.allow="encrypted-media; fullscreen; picture-in-picture";
+    frame.allowFullscreen=true;frame.referrerPolicy="strict-origin-when-cross-origin";
+    $("youtube-player").append(frame);$("youtube-preview").hidden=false;
+    $("youtube-watch").href=youtube.watchUrl;$("youtube-actions").hidden=false;
+    $("use-youtube-time").hidden=youtube.start===null;
+    if(youtube.start!==null)$("use-youtube-time").textContent="Use timestamp: "+timecode(youtube.start);
+  }catch(e){youtubeMessage(e.message);}
+});
+$("close-youtube").addEventListener("click",closeYouTubePreview);
+$("use-youtube-time").addEventListener("click",()=>{
+  if(!youtube||youtube.start===null||job)return;
+  pendingYoutubeStart=source?null:youtube.start;
+  controls.mode.value="custom";controls.mode.dispatchEvent(new Event("change"));
+  savedTime=youtube.start;controls.start.value=String(savedTime);syncForm();
+  if(source&&savedTime>=source.duration)youtubeMessage("This timestamp is beyond the end of your uploaded video.");
+  else youtubeMessage();
+});
 function clearClips() {
   for (const clip of clips) URL.revokeObjectURL(clip.url);
   clips=[]; $("result-list").replaceChildren(); $("results").hidden=true;
@@ -88,7 +126,7 @@ controls.file.addEventListener("change", async () => {
     source={file,url,duration:controls.preview.duration,name:file.name,width:controls.preview.videoWidth,height:controls.preview.videoHeight};
     controls.preview.hidden=false; $("preview-empty").hidden=true;
     $("file-info").textContent = file.name+" · "+sizeText(file.size)+" · "+timecode(source.duration)+" · "+source.width+"×"+source.height;
-    savedPart=1;savedTime=0;controls.start.value=controls.mode.value==="parts"?"1":"0";
+    savedPart=1;savedTime=pendingYoutubeStart??0;pendingYoutubeStart=null;controls.start.value=controls.mode.value==="parts"?"1":String(savedTime);
   }catch(e){
     if(rev===fileRevision){showError("This video could not be opened by your browser. Try a standard H.264 MP4 or WebM file."); if(sourceURL)URL.revokeObjectURL(sourceURL); sourceURL=null; source=null;}
   }finally{if(rev===fileRevision){loading=false;syncForm();}}
@@ -257,7 +295,7 @@ $("form").addEventListener("submit",async event=>{
   const settings={width:Number(controls.quality.value),frame:controls.frame.value,partLabel:controls.label.checked,trimSilence:controls.silence.checked,subtitles:controls.subtitles.checked,language:controls.language.value,highlights:controls.mode.value==="highlights"};
   const canvas=$("render-canvas");canvas.width=settings.width;canvas.height=Math.round(settings.width*16/9/2)*2;
   const ctx=canvas.getContext("2d",{alpha:false});
-  showError();showWarning();clearClips();lockForm(true);controls.preview.pause();controls.preview.hidden=true;$("render-area").hidden=false;$("progress-panel").hidden=false;
+  showError();showWarning();clearClips();lockForm(true);closeYouTubePreview();controls.preview.pause();controls.preview.hidden=true;$("render-area").hidden=false;$("progress-panel").hidden=false;
   $("cancel").disabled=false;setProgress("Preparing video…",0);
   const handleHidden=()=>{if(document.hidden)controller.abort()};
   document.addEventListener("visibilitychange",handleHidden);
