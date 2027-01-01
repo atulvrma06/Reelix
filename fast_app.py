@@ -991,9 +991,19 @@ with st.container(border=True, key="shorts_form"):
 
     st.subheader("Create your shorts")
 
+    # Prefill a validated reference from Reelix Web. This never starts a job.
+    incoming_youtube = ""
+    incoming_value = st.query_params.get("youtube", "")
+    if isinstance(incoming_value, str) and 0 < len(incoming_value) <= 2048:
+        try:
+            incoming_youtube = youtube_video_url(incoming_value)
+        except UserInputError:
+            st.warning("The incoming YouTube link could not be validated.")
+
     mode = st.radio(
         "Source",
         ["Upload video", "Direct MP4 link", "YouTube link"],
+        index=2 if incoming_youtube else 0,
         horizontal=True,
     )
 
@@ -1003,9 +1013,10 @@ with st.container(border=True, key="shorts_form"):
     if mode == "YouTube link":
         url = st.text_input(
             "YouTube URL",
+            value=incoming_youtube,
             placeholder="https://www.youtube.com/watch?v=...",
         )
-        st.caption("YouTube may restrict cloud downloads. Upload or use an authorized direct MP4 link if this fails.")
+        st.caption("Use only videos and audio you own or have permission to process, and downloads authorized by YouTube. Cloud access and provider quotas can restrict link processing. If it fails, upload the original file or use an authorized direct MP4 link.")
     elif mode == "Direct MP4 link":
         url = st.text_input("Direct HTTPS MP4 URL", placeholder="https://example.com/video.mp4")
         st.caption("Public MP4 file, up to 200 MB; redirects are not supported.")
@@ -1072,7 +1083,7 @@ with st.container(border=True, key="shorts_form"):
             "position": st.selectbox("Caption position", ["Bottom", "Center", "Top"]),
         }
         st.caption("First use downloads a small speech model. Try one clip first. Hindi uses Devanagari script.")
-    allowed = st.checkbox("I own this video or have permission to process it.")
+    allowed = st.checkbox("I have rights to edit the video and audio, and any download is authorized.")
 
     generate = st.button(
         "Generate parts" if part_mode else "Generate shorts",
