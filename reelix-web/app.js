@@ -73,7 +73,7 @@ function youtubeMessage(message=""){const el=$("youtube-message");el.textContent
 function clearYouTubeReference(){
   youtube=null;pendingYoutubeStart=null;closeYouTubePreview();$("youtube-actions").hidden=true;youtubeMessage();
 }
-$("source-type").addEventListener("change",()=>{
+function syncSourceMode(){
   const kind=$("source-type").value,direct=kind==="youtube-direct",reference=kind==="youtube";
   $("youtube-source").hidden=!(direct||reference);
   $("youtube-direct-action").hidden=!direct;$("youtube-reference-help").hidden=!reference;
@@ -85,7 +85,9 @@ $("source-type").addEventListener("change",()=>{
   $("empty-preview-description").textContent=direct?"Paste an authorized YouTube link to start.":"Choose a file to get started.";
   $("use-youtube-time").hidden=!reference||youtube?.start==null;
   if(!direct&&!reference)clearYouTubeReference();
-});
+}
+$("source-type").addEventListener("change",syncSourceMode);
+window.addEventListener("pageshow",syncSourceMode);
 $("youtube-url").addEventListener("input",clearYouTubeReference);
 $("youtube-url").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$( $("source-type").value==="youtube-direct"?"youtube-clip":"load-youtube").click()}});
 $("load-youtube").addEventListener("click",()=>{
@@ -402,5 +404,6 @@ $("download-all").addEventListener("click",async()=>{
   finally{button.disabled=false;button.textContent="Download ZIP"}
 });
 window.addEventListener("pagehide",()=>{job?.abort();if(sourceURL)URL.revokeObjectURL(sourceURL);for(const clip of clips)URL.revokeObjectURL(clip.url)});
+syncSourceMode();
 syncForm();
 
