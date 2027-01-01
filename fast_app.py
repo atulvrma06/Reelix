@@ -27,7 +27,7 @@ import yt_dlp
 # ==========================================
 
 st.set_page_config(
-    page_title="Reelix AI — Free Shorts Studio",
+    page_title="Reelix",
     page_icon="✂️",
     layout="wide",
 )
@@ -326,7 +326,6 @@ hr { border-color: var(--line) !important; }
 HERO = """
 <div class="nav">
   <div class="logo"><span class="logo-mark">✂</span>REELIX</div>
-  <span class="nav-tag">Free Shorts Studio</span>
 </div>
 
 <div class="hero">
@@ -1260,6 +1259,6 @@ st.markdown(f"""
 <p>📞 <a href="tel:{PHONE_LINK}">{PHONE}</a></p>
 <p>✉️ <a href="mailto:{EMAIL}">{EMAIL}</a></p>
 <p>Free to use. No subscription or account required.</p>
-<p>© 2026–2027 Reelix AI by {DEVELOPER}. All rights reserved in original Reelix software. Third-party components retain their respective licences.</p>
+<p>© 2026–2027 Reelix by {DEVELOPER}. All rights reserved in original Reelix software. Third-party components retain their respective licences.</p>
 </div>
 """, unsafe_allow_html=True)
