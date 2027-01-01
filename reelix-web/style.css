@@ -39,3 +39,16 @@
 .studio-links a{color:#bab9c7;text-decoration:none}
 .studio-links a:hover,.studio-links a:focus-visible{color:white;text-decoration:underline}
 @media(max-width:560px){.studio-links{padding-inline:10px;gap:4px;font-size:.7rem}.studio-links nav{gap:4px 12px}}
+
+/* Optional analytics: non-modal and independent of the editor. */
+.analytics-settings{appearance:none;border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer;text-decoration:underline}
+.analytics-settings[hidden],.analytics-choice[hidden]{display:none!important}
+.analytics-choice{position:fixed;z-index:9999;bottom:max(68px,calc(12px + env(safe-area-inset-bottom)));right:12px;width:min(370px,calc(100vw - 24px));max-height:calc(100dvh - 84px);overflow:auto;background:#181923;color:#f4f2fa;border:1px solid #444456;border-radius:12px;padding:16px;box-shadow:0 8px 32px #0009;font-size:.88rem;line-height:1.5}
+.analytics-choice h2{font-size:1rem;margin:0 0 6px}
+.analytics-choice p{margin:0;color:#d4d3df}
+.analytics-choice a{color:#c8baff;text-decoration:underline}
+.analytics-actions{display:flex;gap:8px;margin-top:12px}
+.analytics-actions button{flex:1;border:1px solid #77758e;border-radius:7px;background:#242535;color:#fff;padding:9px 10px;min-height:44px;font:inherit;cursor:pointer}
+.analytics-actions button:hover{background:#39394d}
+.analytics-actions button:focus-visible,.analytics-settings:focus-visible{outline:2px solid #beaaff;outline-offset:3px}
+@media(max-width:560px){.analytics-choice{bottom:max(88px,calc(12px + env(safe-area-inset-bottom)));max-height:calc(100dvh - 104px)}}

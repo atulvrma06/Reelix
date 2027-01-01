@@ -8,3 +8,6 @@ Publish the reelix-web directory to the existing Netlify site. The CSP permits o
 
 ## AdSense
 The publisher metadata and ads.txt remain present for account/site verification. Actual ad scripts are NOT enabled. The existing review status and any future approval are independent of the deployment. Google does not permit ads on pages enabling streaming-video downloads if prohibited by the content provider. The link converter's platform authorisation is not independently verified; keep ads disabled unless that is resolved and Google approves the actual published experience. Do not cloak the tool from review. Configure the appropriate consent and privacy settings before any ads go live.
+
+## Google Analytics
+The public Netlify pages use GA4 measurement ID G-SH3XEV8SEK via analytics.js. The optional basic consent gate only loads the Google tag after an affirmative choice; the editor remains usable if declined. Cookie settings in the footer allow changes. Ad personalisation and Google signals are disabled. The CSP allows only the analytics endpoints needed for non-advertising GA4. The cross-origin Streamlit application is unchanged; standalone Streamlit visits, video generation and clip downloads inside the iframe are not measured. Validate using a consenting visit and the GA4 Realtime report. AdSense remains separate and disabled.
