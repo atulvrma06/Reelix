@@ -1,6 +1,7 @@
 import {decodeMono,energyWindows,highlightPlan,silencePlan,sliceAudio,hasSignal,normalizeCaptions} from "./analysis.js";
 import {createTracker} from "./face.js";
-import {parseYouTubeLink} from "./youtube.js";
+import {parseYouTubeLink,timestampPlan} from "./youtube.js";
+import {importDirectFile} from "./direct.js";
 const $ = id => document.getElementById(id);
 const controls = {
   file:$("file"), preview:$("preview"), mode:$("mode"), length:$("length"), count:$("count"),
@@ -10,7 +11,7 @@ const controls = {
 };
 let source = null, sourceURL = null, loading = false, job = null, clips = [], fileRevision = 0;
 let savedPart = 1, savedTime = 0, previousMode = controls.mode.value, audioCache=null;
-let youtube=null,pendingYoutubeStart=null;
+let youtube=null,pendingYoutubeStart=null,plannedTimestamps=[],directTask=null,previousSourceMode=$("source-type").value;
 const LIMIT = 500 * 1024 * 1024;
 const supported = typeof MediaRecorder !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function" && !!(window.AudioContext || window.webkitAudioContext);
 function recorderFormat() {
@@ -56,27 +57,59 @@ function syncForm() {
   $("language-field").hidden=!controls.subtitles.checked;
   $("ai-notice").hidden=!(controls.subtitles.checked||controls.frame.value==="face");
   const plan = getPlan();
-  if (loading) controls.plan.textContent = "Reading video information…";
-  else if (!source) controls.plan.textContent = "Choose a video to see your clip range.";
+  if (directTask) controls.plan.textContent = "Importing your original video file…";
+  else if (loading) controls.plan.textContent = "Reading video information…";
+  else if (!source) controls.plan.textContent = $("source-type").value==="youtube" ?
+    (highlights ? "Upload the original video to analyze audio highlights." : "You can plan timestamps with a YouTube link. Upload the original file to export.") :
+    $("source-type").value==="direct" ? "Import your original video from a supported file link to enable export." : "Choose a video to see your clip range.";
   else if(highlights)controls.plan.textContent="Up to "+controls.count.value+" non-overlapping highlights · "+controls.length.value+" seconds each · selected after audio analysis.";
   else if (!plan.length) controls.plan.textContent = "Choose a starting point inside the video.";
   else {
     const range = timecode(plan[0].start) + " – " + timecode(plan.at(-1).end);
     controls.plan.textContent = (parts ? plan.length+" part"+(plan.length===1?"":"s") : "1 clip")+" · "+range+(plan.at(-1).end-plan.at(-1).start < Number(controls.length.value)-0.1 ? " · last clip is shorter" : "");
   }
-  controls.generate.disabled = !!job || loading || !format || !source || !plan.length || !controls.rights.checked;
+  const directMode=$("source-type").value==="direct";
+  $("file").disabled=!!job||directMode;
+  $("import-direct").disabled=!!job||!!directTask;
+  $("cancel-import").hidden=!directTask;
+  controls.generate.disabled = !!job || !!directTask || loading || !format || !source || !plan.length || !controls.rights.checked;
+  renderTimestampPlan();
 }
+function renderTimestampPlan(){
+  const panel=$("timestamp-plan"),list=$("timestamp-list"),status=$("timestamp-status");
+  plannedTimestamps=(!source&&$("source-type").value==="youtube"&&youtube&&controls.start.value.trim())?
+    timestampPlan(youtube,{mode:controls.mode.value,length:Number(controls.length.value),count:Number(controls.count.value),start:Number(controls.start.value)}):[];
+  panel.hidden=!plannedTimestamps.length||!!job;
+  list.replaceChildren();status.textContent="";
+  for(const item of plannedTimestamps){
+    const row=document.createElement("div"),label=document.createElement("span"),link=document.createElement("a");
+    row.className="timestamp-row";label.textContent=item.label+" · "+timecode(item.start)+" – "+timecode(item.end);
+    link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Watch from "+timecode(item.start);
+    row.append(label,link);list.append(row);
+  }
+}
+$("copy-timestamps").addEventListener("click",async()=>{
+  const plan=plannedTimestamps.map(p=>p.label+" | "+timecode(p.start)+" – "+timecode(p.end)+" | "+p.url).join("\n");
+  try{await navigator.clipboard.writeText(plan);$("timestamp-status").textContent="Clip plan copied.";}
+  catch{$("timestamp-status").textContent="Copy is unavailable in this browser. You can open or copy the individual links.";}
+});
 function closeYouTubePreview(){
   $("youtube-player").replaceChildren();$("youtube-preview").hidden=true;
 }
 function youtubeMessage(message=""){const el=$("youtube-message");el.textContent=message;el.hidden=!message;}
 function clearYouTubeReference(){
-  youtube=null;pendingYoutubeStart=null;closeYouTubePreview();$("youtube-actions").hidden=true;youtubeMessage();
+  youtube=null;pendingYoutubeStart=null;closeYouTubePreview();$("youtube-actions").hidden=true;youtubeMessage();renderTimestampPlan();
 }
 function syncSourceMode(){
-  const on=$("source-type").value==="youtube";$("youtube-source").hidden=!on;
-  $("file-label").textContent=on?"Original video file (required)":"Video file";
+  const mode=$("source-type").value,on=mode==="youtube",direct=mode==="direct";
+  $("youtube-source").hidden=!on;$("direct-source").hidden=!direct;$("file-field").hidden=direct;
+  $("file-label").textContent=on?"Original video file (required for export)":"Video file";
+  controls.file.required=!direct;
   if(!on)clearYouTubeReference();
+  if(mode!==previousSourceMode&&(direct||previousSourceMode==="direct")){
+    cancelDirectImport();controls.file.value="";loadVideoFile(null);$("direct-message").textContent="";
+  }
+  previousSourceMode=mode;syncForm();
 }
 $("source-type").addEventListener("change",syncSourceMode);
 window.addEventListener("pageshow",syncSourceMode);
@@ -93,6 +126,7 @@ $("load-youtube").addEventListener("click",()=>{
     $("youtube-watch").href=youtube.watchUrl;$("youtube-actions").hidden=false;
     $("use-youtube-time").hidden=youtube.start===null;
     if(youtube.start!==null)$("use-youtube-time").textContent="Use timestamp: "+timecode(youtube.start);
+    renderTimestampPlan();
   }catch(e){youtubeMessage(e.message);}
 });
 $("close-youtube").addEventListener("click",closeYouTubePreview);
@@ -108,13 +142,17 @@ function clearClips() {
   for (const clip of clips) URL.revokeObjectURL(clip.url);
   clips=[]; $("result-list").replaceChildren(); $("results").hidden=true;
 }
-controls.file.addEventListener("change", async () => {
+controls.file.addEventListener("change",()=>loadVideoFile(controls.file.files?.[0]));
+async function loadVideoFile(file) {
   const rev=++fileRevision;
+  const preservePlan=$("source-type").value==="youtube";
+  const oldStart=Number(controls.start.value);
+  const oldMode=controls.mode.value;
   source=null; audioCache=null; loading=false; showError(); showWarning(); clearClips();
   controls.preview.pause(); controls.preview.removeAttribute("src"); controls.preview.load();
   controls.preview.hidden=true; $("preview-empty").hidden=false;
   if(sourceURL) URL.revokeObjectURL(sourceURL); sourceURL=null;
-  const file=controls.file.files?.[0]; $("file-info").textContent = "MP4, WebM or MOV · up to 500 MB";
+  $("file-info").textContent = "MP4, WebM or MOV · up to 500 MB";
   if(!file){syncForm();return}
   if(!file.size || file.size>LIMIT){showError("Choose a non-empty video up to 500 MB.");syncForm();return}
   loading=true; syncForm();
@@ -128,10 +166,45 @@ controls.file.addEventListener("change", async () => {
     source={file,url,duration:controls.preview.duration,name:file.name,width:controls.preview.videoWidth,height:controls.preview.videoHeight};
     controls.preview.hidden=false; $("preview-empty").hidden=true;
     $("file-info").textContent = file.name+" · "+sizeText(file.size)+" · "+timecode(source.duration)+" · "+source.width+"×"+source.height;
-    savedPart=1;savedTime=pendingYoutubeStart??0;pendingYoutubeStart=null;controls.start.value=controls.mode.value==="parts"?"1":String(savedTime);
+    if(preservePlan){
+      if(oldMode==="parts"&&Number.isInteger(oldStart)&&oldStart>=1)savedPart=oldStart;
+      if(oldMode==="custom"&&Number.isFinite(oldStart)&&oldStart>=0)savedTime=oldStart;
+      if(pendingYoutubeStart!==null)savedTime=pendingYoutubeStart;
+    }else{savedPart=1;savedTime=0;}
+    pendingYoutubeStart=null;controls.start.value=controls.mode.value==="parts"?String(savedPart):String(savedTime);
   }catch(e){
     if(rev===fileRevision){showError("This video could not be opened by your browser. Try a standard H.264 MP4 or WebM file."); if(sourceURL)URL.revokeObjectURL(sourceURL); sourceURL=null; source=null;}
   }finally{if(rev===fileRevision){loading=false;syncForm();}}
+  return rev===fileRevision&&!!source;
+}
+function cancelDirectImport(){
+  if(directTask){directTask.abort();directTask=null;loadVideoFile(null);syncForm();}
+}
+$("cancel-import").addEventListener("click",()=>{cancelDirectImport();$("direct-message").textContent="Import cancelled.";});
+$("direct-url").addEventListener("input",()=>{if(directTask){cancelDirectImport();$("direct-message").textContent="Link changed. Import the new file.";}else if(source&&$("source-type").value==="direct"){loadVideoFile(null);$("direct-message").textContent="Import the new file.";}else $("direct-message").textContent="";});
+$("direct-url").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("import-direct").click();}});
+$("import-direct").addEventListener("click",async()=>{
+  if(job||directTask||$("source-type").value!=="direct")return;
+  const status=$("direct-message");
+  if(!controls.rights.checked){status.textContent="Confirm that you own or have permission to edit this video before importing.";controls.rights.focus();return;}
+  const controller=new AbortController();directTask=controller;
+  await loadVideoFile(null);
+  status.textContent="Connecting to your file host…";syncForm();
+  const timer=setTimeout(()=>controller.abort(),120000);
+  try{
+    const file=await importDirectFile($("direct-url").value,{signal:controller.signal,limit:LIMIT,onProgress:(total,expected)=>{
+      if(directTask===controller)status.textContent="Importing "+sizeText(total)+(expected?" / "+sizeText(expected):"")+"…";
+    }});
+    if(directTask!==controller||controller.signal.aborted)return;
+    clearTimeout(timer);status.textContent="Reading imported video…";
+    const ok=await loadVideoFile(file);
+    if(directTask===controller)status.textContent=ok?"Video imported. Choose your clip settings and generate.":"The file was received but could not be opened. Try a standard MP4.";
+  }catch(e){
+    if(directTask===controller)status.textContent=controller.signal.aborted?"Import timed out. Try a smaller file or upload it from your device.":e.message;
+  }finally{
+    clearTimeout(timer);
+    if(directTask===controller){directTask=null;syncForm();}
+  }
 });
 controls.mode.addEventListener("change",()=>{
   if(previousMode==="parts")savedPart=Number(controls.start.value)||1;
@@ -291,7 +364,7 @@ function addClip(blob,segment,index) {
   card.append(preview,heading,info,link);$("result-list").append(card);$("results").hidden=false;
 }
 $("form").addEventListener("submit",async event=>{
-  event.preventDefault();let plan=getPlan();if(job||!source||!format||!controls.rights.checked||!plan.length)return;
+  event.preventDefault();let plan=getPlan();if(job||directTask||loading||!source||!format||!controls.rights.checked||!plan.length)return;
   let video=null,audio=null,mediaSource=null,destination=null,worker=null,tracker=null;
   const controller=new AbortController();job=controller;
   const settings={width:Number(controls.quality.value),frame:controls.frame.value,partLabel:controls.label.checked,trimSilence:controls.silence.checked,subtitles:controls.subtitles.checked,language:controls.language.value,highlights:controls.mode.value==="highlights"};
@@ -385,7 +458,7 @@ $("download-all").addEventListener("click",async()=>{
   catch(e){showError(e?.message||"ZIP failed. Download each clip individually.")}
   finally{button.disabled=false;button.textContent="Download ZIP"}
 });
-window.addEventListener("pagehide",()=>{job?.abort();if(sourceURL)URL.revokeObjectURL(sourceURL);for(const clip of clips)URL.revokeObjectURL(clip.url)});
+window.addEventListener("pagehide",()=>{directTask?.abort();job?.abort();if(sourceURL)URL.revokeObjectURL(sourceURL);for(const clip of clips)URL.revokeObjectURL(clip.url)});
 syncSourceMode();
 syncForm();
 

@@ -25,3 +25,17 @@ export function parseYouTubeLink(raw) {
   const timestamp=start??0;
   return {id,start,watchUrl:"https://www.youtube.com/watch?v="+id+(timestamp?"&t="+timestamp+"s":""),embedUrl:"https://www.youtube-nocookie.com/embed/"+id+(timestamp?"?start="+timestamp:"")};
 }
+
+// A list of proposed viewing timestamps, not extracted or downloaded media.
+export function timestampPlan(reference,{mode,length,count,start}) {
+  if(!reference || !["parts","custom"].includes(mode) || !Number.isFinite(length) || ![30,40,45,60].includes(length) ||
+    !Number.isFinite(start) || start<0 || start>86400 || (mode==="parts" && (!Number.isInteger(start)||start<1)) ||
+    !Number.isInteger(count) || count<1 || count>5) return [];
+  const first=mode==="parts"?(start-1)*length:start;
+  if(first>86400)return [];
+  return Array.from({length:mode==="parts"?count:1},(_,i)=>{
+    const from=first+i*length;
+    return {start:from,end:from+length,label:mode==="parts"?"Part "+(start+i):"Clip 1",
+      url:"https://www.youtube.com/watch?v="+reference.id+"&t="+Math.floor(from)+"s"};
+  }).filter(item=>item.end<=86400);
+}

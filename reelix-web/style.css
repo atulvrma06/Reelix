@@ -21,3 +21,10 @@
 #youtube-player iframe{display:block;border:0;border-radius:8px;width:100%;aspect-ratio:16/9;background:#08090d}
 @media(max-width:420px){.youtube-input{flex-direction:column}.youtube-input button{width:100%}}
 
+
+.timestamp-plan{border:1px solid var(--line);border-radius:12px;background:#151621;margin:0 0 16px;padding:12px}
+.timestamp-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.timestamp-header button,#cancel-import{font-size:.8rem;min-height:36px;padding:6px 10px}
+.timestamp-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:.84rem;flex-wrap:wrap}
+.timestamp-row a{font-weight:600}
+#direct-message:empty,#timestamp-status:empty{display:none}
