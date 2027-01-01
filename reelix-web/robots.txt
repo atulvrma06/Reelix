@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://reelix-web.netlify.app/sitemap.xml
