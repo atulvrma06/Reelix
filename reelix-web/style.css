@@ -20,3 +20,5 @@
 .youtube-preview-title button{min-height:34px;font-size:.8rem;padding:5px 10px}
 #youtube-player iframe{display:block;border:0;border-radius:8px;width:100%;aspect-ratio:16/9;background:#08090d}
 @media(max-width:420px){.youtube-input{flex-direction:column}.youtube-input button{width:100%}}
+
+.youtube-clip{margin-top:12px;white-space:normal}

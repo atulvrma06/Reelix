@@ -74,12 +74,20 @@ function clearYouTubeReference(){
   youtube=null;pendingYoutubeStart=null;closeYouTubePreview();$("youtube-actions").hidden=true;youtubeMessage();
 }
 $("source-type").addEventListener("change",()=>{
-  const on=$("source-type").value==="youtube";$("youtube-source").hidden=!on;
-  $("file-label").textContent=on?"Original video file (required)":"Video file";
-  if(!on)clearYouTubeReference();
+  const kind=$("source-type").value,direct=kind==="youtube-direct",reference=kind==="youtube";
+  $("youtube-source").hidden=!(direct||reference);
+  $("youtube-direct-action").hidden=!direct;$("youtube-reference-help").hidden=!reference;
+  $("local-options").hidden=direct;controls.file.required=!direct;
+  $("processing-state").lastChild.textContent=direct?" Cloud processing":" Local processing";
+  $("file-label").textContent=reference?"Original video file (required)":"Video file";
+  $("file-info").hidden=direct;controls.preview.hidden=direct||!source;$("preview-empty").hidden=!direct&&!!source;
+  $("empty-preview-title").textContent=direct?"Cloud clip processor":"Video preview";
+  $("empty-preview-description").textContent=direct?"Paste an authorized YouTube link to start.":"Choose a file to get started.";
+  $("use-youtube-time").hidden=!reference||youtube?.start==null;
+  if(!direct&&!reference)clearYouTubeReference();
 });
 $("youtube-url").addEventListener("input",clearYouTubeReference);
-$("youtube-url").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("load-youtube").click()}});
+$("youtube-url").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$( $("source-type").value==="youtube-direct"?"youtube-clip":"load-youtube").click()}});
 $("load-youtube").addEventListener("click",()=>{
   clearYouTubeReference();
   try{
@@ -89,8 +97,18 @@ $("load-youtube").addEventListener("click",()=>{
     frame.allowFullscreen=true;frame.referrerPolicy="strict-origin-when-cross-origin";
     $("youtube-player").append(frame);$("youtube-preview").hidden=false;
     $("youtube-watch").href=youtube.watchUrl;$("youtube-actions").hidden=false;
-    $("use-youtube-time").hidden=youtube.start===null;
+    $("use-youtube-time").hidden=youtube.start===null||$("source-type").value!=="youtube";
     if(youtube.start!==null)$("use-youtube-time").textContent="Use timestamp: "+timecode(youtube.start);
+  }catch(e){youtubeMessage(e.message);}
+});
+$("youtube-clip").addEventListener("click",()=>{
+  if(job||$("source-type").value!=="youtube-direct")return;
+  try{
+    const link=parseYouTubeLink($("youtube-url").value);
+    const target=new URL("https://reelix.streamlit.app/~/+/");
+    target.searchParams.set("youtube","https://www.youtube.com/watch?v="+link.id);
+    youtubeMessage();
+    window.location.assign(target.href);
   }catch(e){youtubeMessage(e.message);}
 });
 $("close-youtube").addEventListener("click",closeYouTubePreview);
@@ -289,7 +307,7 @@ function addClip(blob,segment,index) {
   card.append(preview,heading,info,link);$("result-list").append(card);$("results").hidden=false;
 }
 $("form").addEventListener("submit",async event=>{
-  event.preventDefault();let plan=getPlan();if(job||!source||!format||!controls.rights.checked||!plan.length)return;
+  event.preventDefault();if($("source-type").value==="youtube-direct")return;let plan=getPlan();if(job||!source||!format||!controls.rights.checked||!plan.length)return;
   let video=null,audio=null,mediaSource=null,destination=null,worker=null,tracker=null;
   const controller=new AbortController();job=controller;
   const settings={width:Number(controls.quality.value),frame:controls.frame.value,partLabel:controls.label.checked,trimSilence:controls.silence.checked,subtitles:controls.subtitles.checked,language:controls.language.value,highlights:controls.mode.value==="highlights"};

@@ -21,27 +21,29 @@
 </header>
 <main class="wrap">
   <section class="hero">
-    <div class="hero-copy"><p class="eyebrow">Free video editor</p><h1>Make the short.<br><span>Keep the story.</span></h1><p>Turn podcasts and videos you own into vertical clips, with audio highlights, optional captions and smart cropping. Your footage stays on your device.</p></div>
+    <div class="hero-copy"><p class="eyebrow">Free video editor</p><h1>Make the short.<br><span>Keep the story.</span></h1><p>Turn podcasts and videos you own into vertical clips, with audio highlights, optional captions and smart cropping. Local uploads stay on your device.</p></div>
     <div class="hero-info"><div><strong>9:16</strong><span>Vertical output</span></div><div><strong>30–60s</strong><span>Target clip length</span></div><div><strong>720p / 1080p</strong><span>Export resolution</span></div></div>
   </section>
   <section id="editor" class="editor" aria-labelledby="editor-title">
-    <div class="section-heading"><div><h2 id="editor-title">Create your shorts</h2><p>Upload a video or reference a YouTube link.</p></div><span class="private-state"><span></span> Local processing</span></div>
+    <div class="section-heading"><div><h2 id="editor-title">Create your shorts</h2><p>Upload a video or clip from an authorized YouTube link.</p></div><span id="processing-state" class="private-state"><span></span> Local processing</span></div>
     <div class="editor-grid">
       <div class="preview-panel">
         <section id="youtube-preview" class="youtube-preview" hidden aria-label="YouTube reference preview"><div class="youtube-preview-title"><strong>YouTube reference</strong><button type="button" id="close-youtube" class="secondary">Close</button></div><div id="youtube-player"></div><p class="small">This player is for reference only. Export uses your uploaded original file.</p></section>
-        <div id="preview-empty" class="preview-empty"><div class="video-icon" aria-hidden="true">▶</div><strong>Video preview</strong><span>Choose a file to get started.</span></div>
+        <div id="preview-empty" class="preview-empty"><div class="video-icon" aria-hidden="true">▶</div><strong id="empty-preview-title">Video preview</strong><span id="empty-preview-description">Choose a file to get started.</span></div>
         <video id="preview" controls playsinline preload="metadata" hidden></video>
         <div id="render-area" class="render-area" hidden><canvas id="render-canvas" width="720" height="1280"></canvas><span>Export preview</span></div>
         <p id="file-info" class="small" aria-live="polite">MP4, WebM or MOV · up to 500 MB</p>
       </div>
       <form id="form">
-        <div class="field"><label for="source-type">Source</label><select id="source-type"><option value="local" selected>Upload video</option><option value="youtube">YouTube link (reference)</option></select></div>
+        <div class="field"><label for="source-type">Source</label><select id="source-type"><option value="local" selected>Upload video</option><option value="youtube-direct">YouTube link — direct clipping</option><option value="youtube">YouTube link — reference + upload</option></select></div>
         <div id="youtube-source" class="youtube-source" hidden>
           <div class="field"><label for="youtube-url">YouTube video link</label><div class="youtube-input"><input id="youtube-url" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" spellcheck="false" maxlength="2048"><button id="load-youtube" type="button" class="secondary">Preview</button></div><small>Watch, Shorts, live and youtu.be links supported. Preview opens a YouTube player; it does not download the video.</small></div>
           <p id="youtube-message" class="error" role="alert" hidden></p>
           <div id="youtube-actions" class="youtube-actions" hidden><a id="youtube-watch" href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">Open on YouTube</a><button type="button" id="use-youtube-time" class="secondary" hidden>Use link timestamp</button></div>
-          <p class="small youtube-help">To make clips, upload the matching original video you own or have permission to edit. For your own uploads, <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">download in YouTube Studio</a> and select the MP4 below.</p>
+          <div id="youtube-direct-action" hidden><p class="small youtube-help">Continue to Reelix's existing cloud clip processor with this link already filled. No local file is required. Only use video and audio you have rights to process and authorized downloads. Cloud quotas and YouTube restrictions can prevent a job from completing.</p><button id="youtube-clip" type="button" class="primary youtube-clip">Continue to clip generation</button></div>
+          <p id="youtube-reference-help" class="small youtube-help">To make clips locally, upload the matching original video you own or have permission to edit. For your own uploads, <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">download in YouTube Studio</a> and select the MP4 below.</p>
         </div>
+        <div id="local-options">
         <div class="field"><label id="file-label" for="file">Video file</label><input id="file" type="file" accept="video/*,.mp4,.mov,.webm,.mkv" required></div>
         <div class="field"><label for="mode">Creation mode</label><select id="mode"><option value="parts">Sequential parts</option><option value="highlights">Automatic audio highlights</option><option value="custom">Custom clip</option></select><small id="mode-help">Split the video into consecutive clips from your chosen start.</small></div>
         <div class="form-row"><div class="field"><label for="length">Clip duration</label><select id="length"><option value="30">30 seconds</option><option value="40">40 seconds</option><option value="45">45 seconds</option><option value="60" selected>60 seconds</option></select></div><div class="field" id="count-field"><label for="count" id="count-label">Number of parts</label><select id="count"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></div></div>
@@ -53,12 +55,13 @@
         <p id="error" class="error" role="alert" hidden></p><p id="warning" class="warning" role="status" hidden></p>
         <button id="generate" class="primary" type="submit" disabled>Generate parts</button>
         <p class="small" id="format-info"></p>
+        </div>
       </form>
     </div>
     <div id="progress-panel" class="progress-panel" hidden><div class="section-heading"><strong id="progress-text" role="status">Preparing video…</strong><button type="button" id="cancel" class="secondary">Cancel</button></div><progress id="progress" max="100" value="0" aria-label="Export progress"></progress><p class="small">Keep this tab visible. Export runs in real time; AI analysis can take additional time.</p></div>
     <section id="results" hidden aria-labelledby="results-title"><div class="section-heading"><h3 id="results-title">Your shorts</h3><button type="button" id="download-all" class="secondary">Download ZIP</button></div><div id="result-list" class="result-list"></div></section>
   </section>
-  <section class="details" aria-labelledby="how-title"><h2 id="how-title">How Reelix works</h2><div class="detail-grid"><article><h3>Choose your footage</h3><p>Upload a video you created or have permission to edit. You can also reference a YouTube link, preview its timestamp, and upload the matching original file.</p></article><article><h3>Choose consecutive parts</h3><p>Split from any numbered part, choose a custom time, or find energetic audio moments automatically. Adjust the length and number of clips to suit your story.</p></article><article><h3>Export vertically</h3><p>Use a blurred background, center crop or optional face-tracking crop. Add local captions and pause removal if useful. Download with no compulsory watermark, individually or in a ZIP.</p></article></div><a class="text-link" href="guide.html">Read the editing guide →</a></section>
+  <section class="details" aria-labelledby="how-title"><h2 id="how-title">How Reelix works</h2><div class="detail-grid"><article><h3>Choose your footage</h3><p>Upload a video you created or have permission to edit. Or enter an authorized YouTube link to continue to the existing Reelix cloud processor. A local reference-and-upload mode is also available.</p></article><article><h3>Choose consecutive parts</h3><p>Split from any numbered part, choose a custom time, or find energetic audio moments automatically. Adjust the length and number of clips to suit your story.</p></article><article><h3>Export vertically</h3><p>Use a blurred background, center crop or optional face-tracking crop. Add local captions and pause removal if useful. Download with no compulsory watermark, individually or in a ZIP.</p></article></div><a class="text-link" href="guide.html">Read the editing guide →</a></section>
 </main>
 <footer class="site-footer wrap"><div><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">R</span> REELIX</a><p>Created by Atul Verma. Free to use.</p></div><nav aria-label="Footer"><a href="guide.html">Guide</a><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms</a><a href="mailto:vermaatul2946@gmail.com">Contact</a></nav><p class="copyright">© 2026–2027 Reelix by Atul Verma. All rights reserved in original Reelix software.</p></footer>
 </body></html>
