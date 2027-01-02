@@ -13,12 +13,14 @@ import os
 import shutil
 import subprocess
 import tempfile
+import uuid
 import zipfile
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 import numpy as np
 import streamlit as st
+import streamlit.components.v1 as components
 import yt_dlp
 
 
@@ -1099,6 +1101,49 @@ with st.container(border=True, key="shorts_form"):
 
 
 # ==========================================
+# OPTIONAL ANALYTICS BRIDGE
+# ==========================================
+
+# Never pass source URLs, files, captions, identifiers or other user content.
+# The Netlify parent alone decides whether to forward these action names to
+# Google Analytics, based on its optional analytics consent setting.
+_ANALYTICS_EVENTS = frozenset({
+    "video_generation_started",
+    "video_generation_completed",
+    "clip_download_clicked",
+    "zip_download_clicked",
+})
+_ANALYTICS_PARENT = "https://reelix-web.netlify.app"
+
+
+def emit_analytics_event(event_name):
+    """Best-effort local browser message; analytics must never block editing."""
+    if event_name not in _ANALYTICS_EVENTS:
+        return
+    payload = json.dumps({
+        "type": "reelix:analytics",
+        "event": event_name,
+        "id": uuid.uuid4().hex,
+    })
+    try:
+        components.html(
+            "<script>if (window.parent !== window.top) {"
+            "window.top.postMessage(" + payload + ", "
+            + json.dumps(_ANALYTICS_PARENT) + ");}</script>",
+            height=0,
+            scrolling=False,
+        )
+    except Exception:
+        logging.getLogger("reelix").debug("Analytics bridge unavailable")
+
+
+def queue_analytics_download(event_name):
+    # Streamlit executes this callback before its ordinary rerun.
+    if event_name in ("clip_download_clicked", "zip_download_clicked"):
+        st.session_state["_pending_reelix_download_event"] = event_name
+
+
+# ==========================================
 # PROCESSING
 # ==========================================
 
@@ -1116,6 +1161,7 @@ if generate:
         st.stop()
 
     try:
+        emit_analytics_event("video_generation_started")
         st.session_state.pop("clips", None)
         st.session_state.pop("zip", None)
         progress = st.progress(0, text="Preparing video...")
@@ -1161,6 +1207,8 @@ if generate:
         st.session_state["clips"] = clips
         st.session_state["zip"] = buffer.getvalue()
 
+        if clips:
+            emit_analytics_event("video_generation_completed")
         st.success("Your numbered parts are ready." if part_mode else "Your clips are ready.")
 
     except subprocess.TimeoutExpired:
@@ -1189,6 +1237,10 @@ if generate:
 
 if st.session_state.get("clips"):
 
+    # A callback records the download click once; pop it on the next render.
+    pending_download_event = st.session_state.pop("_pending_reelix_download_event", None)
+    if pending_download_event:
+        emit_analytics_event(pending_download_event)
     st.divider()
     clips = st.session_state["clips"]
     is_parts = clips[0].get("part_number") is not None
@@ -1237,6 +1289,8 @@ if st.session_state.get("clips"):
                     mime="video/mp4",
                     key=f"download_{index}",
                     use_container_width=True,
+                    on_click=queue_analytics_download,
+                    args=("clip_download_clicked",),
                 )
 
     st.download_button(
@@ -1245,6 +1299,8 @@ if st.session_state.get("clips"):
         file_name=f"Reelix_parts_{first:03d}-{last:03d}.zip" if is_parts else "Reelix_shorts.zip",
         mime="application/zip",
         use_container_width=True,
+        on_click=queue_analytics_download,
+        args=("zip_download_clicked",),
     )
 
 
@@ -1262,3 +1318,4 @@ st.markdown(f"""
 <p>© 2026–2027 Reelix by {DEVELOPER}. All rights reserved in original Reelix software. Third-party components retain their respective licences.</p>
 </div>
 """, unsafe_allow_html=True)
+
