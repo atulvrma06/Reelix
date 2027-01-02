@@ -57,6 +57,40 @@
     }
   }
 
+  // Only accept fixed event names from the trusted embedded Streamlit app.
+  // No payload values or event IDs are sent to Google Analytics.
+  const studio = document.querySelector('#studio iframe[title="Reelix"]');
+  const studioOrigin = 'https://reelix.streamlit.app';
+  const editorEvents = new Set([
+    'video_generation_started',
+    'video_generation_completed',
+    'clip_download_clicked',
+    'zip_download_clicked'
+  ]);
+  const seenEventIds = new Set();
+  function receiveStudioEvent(message) {
+    if (!studio || message.origin !== studioOrigin || !message.source) return;
+    const frame = studio.contentWindow;
+    if (!frame) return;
+    try {
+      // Streamlit's script runs in a same-origin nested component iframe.
+      if (message.source !== frame && message.source.parent !== frame) return;
+    } catch { return; }
+    const data = message.data;
+    if (!data || data.type !== 'reelix:analytics' ||
+        !editorEvents.has(data.event) || typeof data.id !== 'string' ||
+        !/^[a-f0-9]{32}$/.test(data.id) || seenEventIds.has(data.id)) return;
+    seenEventIds.add(data.id);
+    if (seenEventIds.size > 512) {
+      seenEventIds.delete(seenEventIds.values().next().value);
+    }
+    if (choice !== 'granted' || !initialized || window[disableKey] ||
+        typeof window.gtag !== 'function') return;
+    // Only the action name is transmitted; a click is not a verified download.
+    window.gtag('event', data.event);
+  }
+  if (studio) window.addEventListener('message', receiveStudioEvent);
+
   const panel = document.createElement('section');
   panel.className = 'analytics-choice';
   panel.id = 'analytics-choice';
@@ -64,7 +98,7 @@
   panel.setAttribute('aria-labelledby', 'analytics-title');
   panel.innerHTML = `
     <h2 id="analytics-title">Optional analytics</h2>
-    <p>Allow Google Analytics to measure website visits and usage? You can use Reelix without analytics. <a href="/privacy">Privacy policy</a></p>
+    <p>Allow Google Analytics to measure website visits and actions such as generating or downloading clips? You can use Reelix without analytics. <a href="/privacy">Privacy policy</a></p>
     <div class="analytics-actions">
       <button type="button" data-choice="denied">Decline</button>
       <button type="button" data-choice="granted">Allow analytics</button>
